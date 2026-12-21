@@ -13,9 +13,9 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    database_url: str = ""
-    ollama_base_url: str = "http://localhost:11434"
-    ollama_model: str = "phi4-mini"
+    database_url: str
+    ollama_base_url: str
+    ollama_model: str
 
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     embedding_dim: int = 384
