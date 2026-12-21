@@ -25,6 +25,7 @@ class Settings(BaseSettings):
 
     ollama_base_url: str
     ollama_model: str
+    ollama_timeout_seconds: float = 30.0
 
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     embedding_dim: int = 384
