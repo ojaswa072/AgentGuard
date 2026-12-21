@@ -49,3 +49,28 @@
 - `agentcontext.md` Section 4 updated to distinguish Postgres `vector` extension (`1.0.0`) from Python `pgvector` client package (`0.3.6`), and container Python (`3.11.x`) from host Python (`3.13.9`).
 
 **Commit:** `b004bf4` -- `phase-0: complete project setup (compose, fastapi health, db config)`
+
+## [2026-12-21 17:41] phase-0: close backlog Issues #1–#4 gaps
+
+**What changed:**
+- Issue #1 (`docker-compose.yml`): replaced `:-agentguard` fallbacks on `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, healthcheck, and `DATABASE_URL` with `:?... is required in .env`; kept `OLLAMA_BASE_URL: http://host.docker.internal:11434`.
+- Issue #2 (`backend/db/config.py`, `backend/tests/unit/test_config.py`): removed defaults from `database_url`, `ollama_base_url`, and `ollama_model` so missing env/`.env` raises Pydantic `ValidationError` listing missing fields.
+- Issue #3 (`backend/api/main.py`, `backend/Dockerfile`, `backend/tests/unit/test_health.py`): refactored to `create_app()` factory (updated Dockerfile CMD to `uvicorn api.main:create_app --factory`), added `CORSMiddleware` allowing `http://localhost:5173`, preserved DB health check (`status: "ok"` + `database`/`ollama_model`, `503` on DB failure), and added `test_health.py` covering `/health`, DB failure, CORS, `/docs`, and `<3s` startup.
+- Issue #4 (`scripts/smoke_ollama.py`): added stdlib + `httpx` CLI script with `--model`/`--base-url` (defaults from `.env`), calling `/api/chat` directly, validating the `{"action": "tool|answer", "tool": "...", "args": {}, "answer": "..."}` JSON schema with `json.loads()` in `try/except`, printing `[PASS]`/`[FAIL]`, and exiting `1` on failure.
+- Updated `agentcontext.md`: pinned `phi4-mini:latest` metadata (`78fad5d182a7`, `3.8B`, `Q4_K_M`, `2.5 GB`) in Section 4 and updated Section 5 Session Handoff Note.
+- Updated `ISSUES_BACKLOG.md`: checked off all acceptance criteria for Issues #1–#4.
+
+**Why:**
+- Ensures every Phase 0 acceptance criterion in `ISSUES_BACKLOG.md` is verified with executable evidence before pushing `main` and starting Phase 1.
+
+**Tests:**
+- Added: `backend/tests/unit/test_config.py` (2 tests), `backend/tests/unit/test_health.py` (5 tests).
+- Status: all passing — `pytest tests/unit/ -v` (`7 passed in 1.65s`); `ruff check api db tests` (`All checks passed!`); `docker compose --env-file NUL config` fails loudly with exit `1`; `docker compose down -v` and `docker compose up -d --build postgres backend` succeeded; `pg_isready -U agentguard` accepting connections; `GET /health` returned `200` with `CORS=http://localhost:5173`; `GET /docs` returned `200`; `python scripts/smoke_ollama.py` printed `[PASS] plain prompt` and `[PASS] JSON prompt` (exit `0`); invalid model returned `[FAIL]` (exit `1`).
+
+**Self-review notes:**
+- Each issue was committed on its own `issue-N-short-name` branch and merged into `main` with `--no-ff`.
+- No `os.getenv()` / `os.environ` calls found anywhere in `backend/`.
+- `/health` retains `database` and `ollama_model` alongside `status: "ok"` (preserving Phase 0's live DB connectivity check and `503` degraded behavior).
+- `agentcontext.md` updated as noted above.
+
+**Commit:** `5d684dd` (Issue #1), `4c8a93a` (Issue #2), `84c47f8` (Issue #3), `5d2c7df` (Issue #4)

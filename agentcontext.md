@@ -110,7 +110,7 @@ Pin exact versions here as soon as they're installed in Phase 0 — an agent pic
 | sentence-transformers | 3.3.1 |
 | torch | 2.5.1+cpu |
 | httpx | 0.28.1 |
-| Ollama | phi4-mini (`phi4-mini:latest`; record quantization/digest via `ollama show phi4-mini`) |
+| Ollama | phi4-mini (`phi4-mini:latest`, ID `78fad5d182a7`, 3.8B, `Q4_K_M`, 2.5 GB) |
 | google-generativeai | **do not pin in advance** — check live Gemini docs at time of P1 start |
 | Node.js | 20.x LTS (target) / v24.14.0 (Windows host) |
 | Docker | 29.2.1 (host) |
@@ -129,6 +129,6 @@ Pin exact versions here as soon as they're installed in Phase 0 — an agent pic
 
 *(Fill this in at the end of every session so the next session — human or agent — can resume without re-reading the whole history.)*
 
-**Last session ended at:** Phase 0 complete — Docker Postgres + pgvector healthy, FastAPI `/health` 200 OK, container-to-host Ollama 200 OK
-**Next task to pick up:** Phase 1 — Reference Agent (provider interface, 3 tools, hand-written ReAct loop)
-**Anything mid-flight / uncommitted:** none — benchmark domain locked to College Policy Handbook (solo build; friend assisting on Q001-Q015 calibration and Q016-Q050 labeling once Phase 4 docs exist). Verify `blueprint.md` Section 4.1 DDL vs benchmark JSON schema and ADR-003 corpus size before Phase 4.
+**Last session ended at:** Phase 0 complete and all Issues #1–#4 acceptance criteria verified — compose fail-loud env checks, required Pydantic `Settings`, FastAPI `create_app()` factory + CORS + unit tests, and `scripts/smoke_ollama.py` passing against host `phi4-mini:latest` (`78fad5d182a7`).
+**Next task to pick up:** Phase 1 — Reference Agent (provider interface, `AgentContext`, 3 tools, `ToolExecutor`, hand-written ReAct loop, CLI smoke script).
+**Anything mid-flight / uncommitted:** none — ready to start Phase 1. Benchmark domain locked to College Policy Handbook (solo build; friend assisting on Q001-Q015 calibration and Q016-Q050 labeling once Phase 4 docs exist). Verify `docs/blueprint.md` Section 4.1 DDL vs benchmark JSON schema and ADR-003 corpus size before Phase 4. Note: `docs/blueprint.md` Section 2.3 is Trace Entity Relationships; canonical `AgentContext` fields are in `ISSUES_BACKLOG.md` Issue #6.
