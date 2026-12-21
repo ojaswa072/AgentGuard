@@ -7,13 +7,13 @@
 ## 1. Project Current State
 
 **Version:** 0.1.0 (pre-implementation)
-**Active phase:** Phase 0 — Project Setup
-**Last updated:** 2026-10-26
-**Last updated by:** Initial scaffold (Antigravity agent)
+**Active phase:** Phase 1 — Reference Agent (Phase 0 complete)
+**Last updated:** 2026-12-21
+**Last updated by:** Phase 0 setup (Ojaswa)
 
 ### Milestone Checklist
 
-- [ ] Phase 0 — Project setup (repo scaffold, Docker Compose, FastAPI skeleton, Ollama smoke test)
+- [x] Phase 0 — Project setup (repo scaffold, Docker Compose, FastAPI skeleton, Ollama smoke test)
 - [ ] Phase 1 — Reference agent (ReAct loop, 3 tools, provider interface)
 - [ ] Phase 2 — Tracing infrastructure (runs/spans persisted, `GET /runs/{id}`)
 - [ ] Phase 3 — Deterministic evaluators (Task Success, Retrieval Relevance, Tool Correctness)
@@ -72,12 +72,25 @@ Running log. Add an entry the moment something is discovered — don't wait unti
 - Resolution (if RESOLVED): <what fixed it, commit hash>
 ```
 
-*(No real entries yet — project has not started implementation. Delete the example row below on first real entry.)*
+### [OPEN] RTX 2050 CUDA / Flash Attention workaround
+- Discovered: 2026-12-21, during Phase 0
+- Impact: Ollama CUDA initialization fails with Flash Attention enabled on the 4 GB RTX 2050.
+- Notes: `OLLAMA_FLASH_ATTENTION=0` is set globally on Windows host so `phi4-mini` runs reliably. Ollama stays on host (not containerized).
 
-### [EXAMPLE — delete this entry once real ones exist]
-- Discovered: —, during Phase 0
-- Impact: none, this is a format example
-- Notes: shows the expected shape of a real entry.
+### [OPEN] Build-time embedding pre-download deferred in backend/Dockerfile
+- Discovered: 2026-12-21, during Phase 0
+- Impact: `all-MiniLM-L6-v2` is not baked into the image yet; Phase 4 will download it once into the persistent `agentguard_hf_cache` volume.
+- Notes: Initial build hit a `ReadTimeoutError` from `files.pythonhosted.org` (fixed with BuildKit cache mount + `--default-timeout=300 --retries 10`). Step 7 then stalled past 15 minutes (likely `hf-xet-1.8.2`). HF HTTP probe returned 200; test `HF_HUB_DISABLE_XET=1` when downloading in Phase 4.
+
+### [OPEN] Local host port conflict with another Docker stack
+- Discovered: 2026-12-21, during Phase 0
+- Impact: `postgres-db` (port 5432) and `app` (port 8000) auto-start with Docker Desktop and block AgentGuard ports (plus `presidio-analyzer` / `presidio-anonymizer` use memory).
+- Notes: Stopped non-destructively via `docker stop postgres-db app presidio-analyzer presidio-anonymizer`. Restart when needed or remap AgentGuard host ports if running both stacks together.
+
+### [OPEN] Unpinned transitive Python dependencies in backend/requirements.txt
+- Discovered: 2026-12-21, during Phase 0
+- Impact: Unbounded transitive installs pulled newer releases (e.g., `numpy-2.4.6`, `transformers-4.57.6`, `hf-xet-1.8.2`) alongside `sentence-transformers==3.3.1`.
+- Notes: Confirm compatibility during Phase 4 embedding setup; also clean up duplicate `httpx==0.28.1` line if tidying requirements later.
 
 ---
 
@@ -87,19 +100,20 @@ Pin exact versions here as soon as they're installed in Phase 0 — an agent pic
 
 | Component | Target version (pin exactly in Phase 0) |
 |---|---|
-| Python | 3.11.x |
+| Python | 3.11.x (container) / 3.13.9 (Windows host) |
 | FastAPI | 0.115.6 |
 | SQLAlchemy | 2.0.36 (async) |
 | asyncpg | 0.30.0 |
 | Alembic | 1.14.0 |
-| PostgreSQL | 15.x |
-| pgvector extension | 0.3.6 |
+| PostgreSQL | 15.x (Docker pgvector/pgvector:pg15) / psql 18.7 (host) |
+| pgvector extension | 1.0.0 (Postgres available; not yet enabled) / 0.3.6 (Python pkg) |
 | sentence-transformers | 3.3.1 |
 | torch | 2.5.1+cpu |
 | httpx | 0.28.1 |
-| Ollama | pin local model name + quantization after Week 1 smoke test |
+| Ollama | phi4-mini (`phi4-mini:latest`; record quantization/digest via `ollama show phi4-mini`) |
 | google-generativeai | **do not pin in advance** — check live Gemini docs at time of P1 start |
-| Node.js | 20.x LTS |
+| Node.js | 20.x LTS (target) / v24.14.0 (Windows host) |
+| Docker | 29.2.1 (host) |
 | React | 18.x |
 | Vite | pin exact once installed |
 | Tailwind CSS | pin exact once installed |
@@ -115,6 +129,6 @@ Pin exact versions here as soon as they're installed in Phase 0 — an agent pic
 
 *(Fill this in at the end of every session so the next session — human or agent — can resume without re-reading the whole history.)*
 
-**Last session ended at:** Initial scaffold — Phase 0 not yet started
-**Next task to pick up:** Issue #1 — Phase 0: Project Setup (FastAPI skeleton + Docker Compose + Ollama smoke test)
-**Anything mid-flight / uncommitted:** none — clean state, scaffold committed
+**Last session ended at:** Phase 0 complete — Docker Postgres + pgvector healthy, FastAPI `/health` 200 OK, container-to-host Ollama 200 OK
+**Next task to pick up:** Phase 1 — Reference Agent (provider interface, 3 tools, hand-written ReAct loop)
+**Anything mid-flight / uncommitted:** none — benchmark domain locked to College Policy Handbook (solo build; friend assisting on Q001-Q015 calibration and Q016-Q050 labeling once Phase 4 docs exist). Verify `blueprint.md` Section 4.1 DDL vs benchmark JSON schema and ADR-003 corpus size before Phase 4.
