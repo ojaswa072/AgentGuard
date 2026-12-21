@@ -1,6 +1,8 @@
 from collections.abc import AsyncGenerator
 
+import asyncpg
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -45,8 +47,11 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 
 
 async def check_db_connection() -> None:
-    async with get_engine().connect() as conn:
-        await conn.execute(text("SELECT 1"))
+    try:
+        async with get_engine().connect() as conn:
+            await conn.execute(text("SELECT 1"))
+    except asyncpg.PostgresError as exc:
+        raise OperationalError("SELECT 1", {}, exc) from exc
 
 
 async def dispose_engine() -> None:

@@ -133,7 +133,7 @@ cd backend
 python -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-uvicorn api.main:app --reload
+uvicorn api.main:create_app --factory --reload
 
 # Frontend
 cd frontend

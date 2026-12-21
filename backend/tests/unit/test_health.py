@@ -1,11 +1,13 @@
 import time
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
+import asyncpg
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.exc import OperationalError
 
 import api.main as main_module
+import db.session as session_module
 from db.config import get_settings
 
 
@@ -36,6 +38,26 @@ async def test_health_ok(app, monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_health_db_failure_returns_503(app, monkeypatch: pytest.MonkeyPatch) -> None:
     db_err = OperationalError("SELECT 1", {}, Exception("connection refused"))
     monkeypatch.setattr(main_module, "check_db_connection", AsyncMock(side_effect=db_err))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/health")
+
+    assert response.status_code == 503
+    body = response.json()
+    assert body["status"] == "degraded"
+    assert body["database"] == "disconnected"
+
+
+@pytest.mark.asyncio
+async def test_health_asyncpg_auth_error_returns_503(app, monkeypatch: pytest.MonkeyPatch) -> None:
+    mock_connect_cm = MagicMock()
+    mock_connect_cm.__aenter__ = AsyncMock(
+        side_effect=asyncpg.InvalidPasswordError("password authentication failed")
+    )
+    mock_connect_cm.__aexit__ = AsyncMock(return_value=False)
+    mock_engine = MagicMock()
+    mock_engine.connect.return_value = mock_connect_cm
+    monkeypatch.setattr(session_module, "get_engine", lambda: mock_engine)
+
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get("/health")
 

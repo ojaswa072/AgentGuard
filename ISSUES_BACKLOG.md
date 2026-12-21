@@ -332,7 +332,7 @@ Task Success checks whether the agent's final answer matches the benchmark item'
 **Acceptance Criteria:**
 - [ ] `answerable` items: normalized string match (lowercase, strip, remove punctuation) → `1.0` or `0.0`
 - [ ] `unanswerable` items: checks if `final_answer` contains abstention keywords (`"not found"`, `"I don't know"`, `"no information"`) → `1.0` or `0.0`
-- [ ] `ambiguous`/`conflicting` items: returns `score=None` with `rationale="task_success not scored for ambiguous/conflicting items — use process metrics"`
+- [ ] `ambiguous`/`conflicting` items: `task_success` is unscored with `rationale="task_success not scored for ambiguous/conflicting items — use process metrics"` — either migrate `evaluations.score` to nullable (`FLOAT NULL`) in Issue #10 and store `score=None`, or omit the `task_success` row; API/UI consumers must treat missing or `null` `task_success` as `"N/A"` (never `0.0`)
 - [ ] Empty/missing `final_answer` in trace → `0.0` with clear rationale
 - [ ] `pytest backend/tests/unit/test_task_evaluator.py` passes (10+ cases)
 
@@ -354,8 +354,9 @@ Task Success checks whether the agent's final answer matches the benchmark item'
   - [ ] Computes `precision = |retrieved ∩ relevant| / |retrieved|`
   - [ ] Computes `recall = |retrieved ∩ relevant| / |relevant|`
   - [ ] Returns `(precision + recall) / 2` as the score (0.0–1.0)
-  - [ ] Empty retrieval result → `score=0.0`
-  - [ ] Item with `relevant_doc_ids=[]` → `score=1.0` (no retrieval expected, none done)
+  - [ ] Empty retrieval result when `relevant_doc_ids` is non-empty → `score=0.0`
+  - [ ] Item with `relevant_doc_ids=[]` and empty retrieval → `score=1.0` (no retrieval expected, none done)
+  - [ ] Item with `relevant_doc_ids=[]` and non-empty retrieval → `score=0.0` (unexpected retrieval of irrelevant documents)
 - `ToolEvaluator`:
   - [ ] Selection score: `1.0` if first tool called matches `expected_tool`, else `0.0`
   - [ ] Argument score: `1.0` if args are non-empty and JSON-valid, `0.5` if empty, `0.0` if unparseable
@@ -522,11 +523,11 @@ The corpus is 80–150 authored documents (100–400 words each) covering the ch
 - [ ] Prints agreement percentage: `Judge agreement: X% (N/M items)`
 - [ ] Optionally computes Cohen's kappa (if `scipy` is available)
 - [ ] Agreement rate is written to `agentcontext.md` Section 3 (as a RESOLVED blocker entry)
-- [ ] `dataset/benchmark/calibration_labels.csv` template committed with `run_id, label_dev1, label_dev2` columns
+- [ ] `dataset/benchmark/calibration_labels.csv` template committed with `run_id, label_dev1, label_dev2, human_label` columns
 
 **Technical Specs:**
 - `scripts/run_calibration.py`
-- `calibration_labels.csv` format: `run_id, human_label` (0=UNSUPPORTED, 0.5=PARTIALLY_SUPPORTED, 1.0=SUPPORTED)
+- `calibration_labels.csv` format: `run_id, label_dev1, label_dev2, human_label` (values in `{0, 0.5, 1.0}`: `0`=UNSUPPORTED, `0.5`=PARTIALLY_SUPPORTED, `1.0`=SUPPORTED). When `label_dev1 == label_dev2`, `human_label` equals that agreed label; when they differ, annotators resolve the disagreement before running calibration and record the adjudicated value in `human_label` (the script fails loudly if any row has a blank `human_label` and computes judge agreement against `human_label`)
 - Agreement = exact match between human label and judge label (same 3-class scale)
 
 **Libraries:** `csv`, `json` (optionally `scipy.stats.cohen_kappa_score`)
@@ -549,7 +550,7 @@ The corpus is 80–150 authored documents (100–400 words each) covering the ch
 - [ ] `TOOL_FAILURE`: replaces tool result with `{"error": "tool_timeout", "success": False}`
 - [ ] `RETRIEVAL_FAILURE`: replaces retrieval result with `[]`
 - [ ] Failure is tagged in the affected span: `attributes["gen_ai.failure.injected"] = True`, `attributes["gen_ai.failure.mode"] = "tool_failure"`
-- [ ] **Grep check:** `rg "failure" backend/ --include="*.py" -l` shows only `backend/failure/` and `backend/agent/executor.py` — nowhere else
+- [ ] **Grep check:** `rg -g "*.py" -l "FailureInjector|FailureMode|failure_injected|gen_ai\.failure" backend/` shows only `backend/failure/` and `backend/agent/executor.py` — nowhere else (allowing `failure_config` in `backend/agent/context.py` and API request schemas)
 - [ ] `pytest backend/tests/unit/test_failure_injector.py` passes (8+ test cases)
 
 **Technical Specs:**
@@ -587,7 +588,7 @@ Run the same 10-item subset in normal condition and in both failure conditions. 
 **Title:** `[P7-Reliability] Implement ReliabilityAnalyzer — pass^k consistency metric`
 
 **Description & Context:**
-`ReliabilityAnalyzer` computes pass^k (τ-bench definition): the fraction of benchmark items where ALL k trials produce the same outcome. It reads existing runs — it never triggers new ones. For the project baseline, k=2.
+`ReliabilityAnalyzer` computes pass^k (τ-bench definition): the fraction of benchmark items where ALL k trials **succeed** under the category-specific success rules (identical failed outcomes do NOT count as a pass). It reads existing runs — it never triggers new ones. For the project baseline, k=2.
 
 **Acceptance Criteria:**
 - [ ] `ReliabilityAnalyzer.compute(benchmark_item_id, k)` returns `{"per_item": [...], "aggregate_pass_k": float}`
@@ -598,7 +599,7 @@ Run the same 10-item subset in normal condition and in both failure conditions. 
 
 **Technical Specs:**
 - `backend/evaluation/reliability.py`
-- Core query: `SELECT * FROM runs WHERE benchmark_item_id = :id AND condition = :cond ORDER BY trial_index`
+- Core query (choose one schema option in Issue #10): either derive condition from `failure_config` (`COALESCE(failure_config->>'mode', 'normal') = :cond`) or add an explicit `condition` column via Alembic migration (`WHERE benchmark_item_id = :id AND condition = :cond`) — ordered by `trial_index`
 - Read-only — zero DB writes
 
 ---
@@ -769,7 +770,7 @@ The final integration milestone. Run the complete benchmark (40–50 items × k=
 - [ ] `GET /export?format=csv` produces a parseable CSV covering all runs
 - [ ] `pytest --cov=backend --cov-report=term-missing` shows ≥ 80% coverage
 - [ ] Cold-start `docker-compose up` on a clean checkout works end to end
-- [ ] `git tag p0-frozen` applied after all of the above pass
+- [ ] Ready for final `p0-frozen` tag (applied in Issue #34 after documentation updates are complete)
 
 **Technical Specs:**
 - `scripts/run_full_benchmark.py` — orchestration script for the full run

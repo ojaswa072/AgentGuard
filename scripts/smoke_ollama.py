@@ -42,9 +42,23 @@ def _validate_agent_json(raw: str) -> dict:
         raise ValueError(f"missing keys: {sorted(missing)}")
     if parsed["action"] not in {"tool", "answer"}:
         raise ValueError(f"invalid action: {parsed['action']!r}")
+    if not isinstance(parsed["tool"], str):
+        raise ValueError(f"expected 'tool' to be string, got {type(parsed['tool']).__name__}")
     if not isinstance(parsed["args"], dict):
         raise ValueError(f"expected 'args' to be object, got {type(parsed['args']).__name__}")
+    if not isinstance(parsed["answer"], str):
+        raise ValueError(f"expected 'answer' to be string, got {type(parsed['answer']).__name__}")
     return parsed
+
+
+def _validate_calculator_dispatch(parsed: dict) -> None:
+    if parsed["action"] != "tool":
+        raise ValueError(f"expected action='tool', got {parsed['action']!r}")
+    if parsed["tool"] != "calculator":
+        raise ValueError(f"expected tool='calculator', got {parsed['tool']!r}")
+    expression = parsed["args"].get("expression")
+    if not isinstance(expression, str) or not expression.strip():
+        raise ValueError("expected non-empty string args.expression for calculator tool")
 
 
 def run_smoke_test(base_url: str, model: str, timeout: float = 60.0) -> int:
@@ -73,17 +87,19 @@ def run_smoke_test(base_url: str, model: str, timeout: float = 60.0) -> int:
                         "role": "system",
                         "content": (
                             "Respond with a single JSON object matching this exact schema: "
-                            '{"action": "tool|answer", "tool": "...", "args": {}, "answer": "..."}.'
+                            '{"action": "tool|answer", "tool": "...", "args": {"expression": "..."}, "answer": "..."}. '
+                            "Use string values for tool and answer (empty string if unused)."
                         ),
                     },
                     {
                         "role": "user",
-                        "content": "What is 12 * 4? Choose the calculator tool.",
+                        "content": "What is 12 * 4? Choose the calculator tool and put the math expression in args.expression.",
                     },
                 ],
                 json_mode=True,
             )
-            _validate_agent_json(raw_json)
+            parsed = _validate_agent_json(raw_json)
+            _validate_calculator_dispatch(parsed)
             print("[PASS] JSON prompt")
         except (httpx.HTTPError, KeyError, json.JSONDecodeError, ValueError) as exc:
             print(f"[FAIL] JSON prompt — {exc}")

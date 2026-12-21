@@ -74,3 +74,26 @@
 - `agentcontext.md` updated as noted above.
 
 **Commit:** `5d684dd` (Issue #1), `4c8a93a` (Issue #2), `84c47f8` (Issue #3), `5d2c7df` (Issue #4)
+
+## [2026-12-21 18:06] phase-0: commit hash mapping correction for linear PR branch
+
+**What changed:**
+- Append-only hash correction for the two entries above after replaying commits linearly onto `origin/main` (`45aec04`) to satisfy the `main` branch linear-history ruleset:
+  - Phase 0 setup commit: `b004bf4` → `14de4aa`
+  - Phase 0 workflow_diff commit: `7f1264e` → `8f2d9a2`
+  - Issue #1 (`docker-compose.yml`): `5d684dd` → `1e2aa68`
+  - Issue #2 (`backend/db/config.py`, `test_config.py`): `4c8a93a` → `b439e5c`
+  - Issue #3 (`backend/api/main.py`, `backend/Dockerfile`, `test_health.py`): `84c47f8` → `e456279`
+  - Issue #4 (`scripts/smoke_ollama.py`): `5d2c7df` → `e8354b8`
+
+**Why:**
+- Preserves accurate, traceable commit references in the append-only log without modifying earlier entries.
+
+**Tests:**
+- Added: none (documentation correction only).
+- Status: n/a.
+
+**Self-review notes:**
+- Earlier entries remain untouched per `implementation.md` Section 3.
+
+**Commit:** pending (included in CodeRabbit review-fixes commit on `phase-0-issues-1-4`)
