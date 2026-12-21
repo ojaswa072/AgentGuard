@@ -1,0 +1,59 @@
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
+
+from db.config import get_settings
+from db.session import check_db_connection, dispose_engine
+
+logger = logging.getLogger(__name__)
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    logging.basicConfig(level=getattr(logging, settings.log_level.upper(), logging.INFO))
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        logger.info("AgentGuard API starting (ollama_model=%s)", settings.ollama_model)
+        yield
+        await dispose_engine()
+        logger.info("AgentGuard API stopped")
+
+    app = FastAPI(title="AgentGuard API", version="0.1.0", lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost:5173"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.get("/health")
+    async def health() -> JSONResponse:
+        try:
+            await check_db_connection()
+        except (SQLAlchemyError, OSError, ValueError) as exc:
+            logger.warning("Health check database failure: %s", exc)
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "status": "degraded",
+                    "database": "disconnected",
+                    "error": type(exc).__name__,
+                },
+            )
+
+        return JSONResponse(
+            status_code=200,
+            content={
+                "status": "ok",
+                "database": "connected",
+                "ollama_model": settings.ollama_model,
+            },
+        )
+
+    return app

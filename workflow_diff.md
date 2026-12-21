@@ -28,3 +28,114 @@
 - `.env` is gitignored; `.env.example` committed with all required keys
 
 **Commit:** `a926673` — `feat(scaffold): initialize AgentGuard evaluation repository and project baseline`
+
+## [2026-12-21 16.40] phase-0: Project Setup
+
+**What changed:**
+- Updated `docker-compose.yml` so `backend` sets `OLLAMA_BASE_URL: http://host.docker.internal:11434` directly instead of inheriting host `localhost` from `.env`.
+- Updated `backend/Dockerfile`: added BuildKit cache mount + `--default-timeout=300 --retries 10` for `pip install`; deferred build-time `all-MiniLM-L6-v2` pre-download to Phase 4 (persistent `hf_cache` volume already mounted).
+- Created `backend/db/config.py` (Pydantic `Settings` loading root `.env` with `extra="ignore"`), `backend/db/session.py` (lazy async SQLAlchemy engine/session factory + `check_db_connection`), and `backend/api/main.py` (FastAPI app with lifespan cleanup and `GET /health`).
+- Updated `agentcontext.md`: checked off Phase 0, replaced example blocker with 4 real entries (`OLLAMA_FLASH_ATTENTION=0`, deferred HF pre-download, port 5432/8000 stack conflict, unpinned transitive deps), updated Environment & Dependency versions table, and updated Section 5 Session Handoff Note (including College Policy Handbook domain choice).
+
+**Why:**
+- Establishes the runnable local foundation (Postgres + pgvector, FastAPI skeleton, container-to-host Ollama connectivity) required by `implementation.md` Phase 0 before writing the Phase 1 Reference Agent.
+
+**Tests:**
+- Added: none (Phase 0 uses manual smoke checks per `implementation.md`).
+- Status: manual verification passing -- `agentguard_db` healthy on `5432`, `GET /health` returned `200 OK` (`database: connected`, `ollama_model: phi4-mini`), container-to-host Ollama `/api/tags` returned `200` (`phi4-mini:latest`), Hugging Face HEAD probe returned `200`, Ollama plain + JSON smoke tests passed earlier, `pgvector` extension `1.0.0` confirmed available in Postgres.
+
+**Self-review notes:**
+- `.env.example` present; `.env` and `.env.*` gitignored; no hardcoded paths or secrets. `docker-compose.yml` lines 7 and 25 contain standard local fallback `${POSTGRES_PASSWORD:-agentguard}`.
+- `agentcontext.md` Section 4 updated to distinguish Postgres `vector` extension (`1.0.0`) from Python `pgvector` client package (`0.3.6`), and container Python (`3.11.x`) from host Python (`3.13.9`).
+
+**Commit:** `b004bf4` -- `phase-0: complete project setup (compose, fastapi health, db config)`
+
+## [2026-12-21 17:41] phase-0: close backlog Issues #1–#4 gaps
+
+**What changed:**
+- Issue #1 (`docker-compose.yml`): replaced `:-agentguard` fallbacks on `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, healthcheck, and `DATABASE_URL` with `:?... is required in .env`; kept `OLLAMA_BASE_URL: http://host.docker.internal:11434`.
+- Issue #2 (`backend/db/config.py`, `backend/tests/unit/test_config.py`): removed defaults from `database_url`, `ollama_base_url`, and `ollama_model` so missing env/`.env` raises Pydantic `ValidationError` listing missing fields.
+- Issue #3 (`backend/api/main.py`, `backend/Dockerfile`, `backend/tests/unit/test_health.py`): refactored to `create_app()` factory (updated Dockerfile CMD to `uvicorn api.main:create_app --factory`), added `CORSMiddleware` allowing `http://localhost:5173`, preserved DB health check (`status: "ok"` + `database`/`ollama_model`, `503` on DB failure), and added `test_health.py` covering `/health`, DB failure, CORS, `/docs`, and `<3s` startup.
+- Issue #4 (`scripts/smoke_ollama.py`): added stdlib + `httpx` CLI script with `--model`/`--base-url` (defaults from `.env`), calling `/api/chat` directly, validating the `{"action": "tool|answer", "tool": "...", "args": {}, "answer": "..."}` JSON schema with `json.loads()` in `try/except`, printing `[PASS]`/`[FAIL]`, and exiting `1` on failure.
+- Updated `agentcontext.md`: pinned `phi4-mini:latest` metadata (`78fad5d182a7`, `3.8B`, `Q4_K_M`, `2.5 GB`) in Section 4 and updated Section 5 Session Handoff Note.
+- Updated `ISSUES_BACKLOG.md`: checked off all acceptance criteria for Issues #1–#4.
+
+**Why:**
+- Ensures every Phase 0 acceptance criterion in `ISSUES_BACKLOG.md` is verified with executable evidence before pushing `main` and starting Phase 1.
+
+**Tests:**
+- Added: `backend/tests/unit/test_config.py` (2 tests), `backend/tests/unit/test_health.py` (5 tests).
+- Status: all passing — `pytest tests/unit/ -v` (`7 passed in 1.65s`); `ruff check api db tests` (`All checks passed!`); `docker compose --env-file NUL config` fails loudly with exit `1`; `docker compose down -v` and `docker compose up -d --build postgres backend` succeeded; `pg_isready -U agentguard` accepting connections; `GET /health` returned `200` with `CORS=http://localhost:5173`; `GET /docs` returned `200`; `python scripts/smoke_ollama.py` printed `[PASS] plain prompt` and `[PASS] JSON prompt` (exit `0`); invalid model returned `[FAIL]` (exit `1`).
+
+**Self-review notes:**
+- Each issue was committed on its own `issue-N-short-name` branch and merged into `main` with `--no-ff`.
+- No `os.getenv()` / `os.environ` calls found anywhere in `backend/`.
+- `/health` retains `database` and `ollama_model` alongside `status: "ok"` (preserving Phase 0's live DB connectivity check and `503` degraded behavior).
+- `agentcontext.md` updated as noted above.
+
+**Commit:** `5d684dd` (Issue #1), `4c8a93a` (Issue #2), `84c47f8` (Issue #3), `5d2c7df` (Issue #4)
+
+## [2026-12-21 18:06] phase-0: commit hash mapping correction for linear PR branch
+
+**What changed:**
+- Append-only hash correction for the two entries above after replaying commits linearly onto `origin/main` (`45aec04`) to satisfy the `main` branch linear-history ruleset:
+  - Phase 0 setup commit: `b004bf4` → `14de4aa`
+  - Phase 0 workflow_diff commit: `7f1264e` → `8f2d9a2`
+  - Issue #1 (`docker-compose.yml`): `5d684dd` → `1e2aa68`
+  - Issue #2 (`backend/db/config.py`, `test_config.py`): `4c8a93a` → `b439e5c`
+  - Issue #3 (`backend/api/main.py`, `backend/Dockerfile`, `test_health.py`): `84c47f8` → `e456279`
+  - Issue #4 (`scripts/smoke_ollama.py`): `5d2c7df` → `e8354b8`
+
+**Why:**
+- Preserves accurate, traceable commit references in the append-only log without modifying earlier entries.
+
+**Tests:**
+- Added: none (documentation correction only).
+- Status: n/a.
+
+**Self-review notes:**
+- Earlier entries remain untouched per `implementation.md` Section 3.
+
+**Commit:** pending (included in CodeRabbit review-fixes commit on `phase-0-issues-1-4`)
+
+## [2026-12-21 19:16] phase-0: address CodeRabbit PR review findings
+
+**What changed:**
+- `README.md`: updated local startup command to `uvicorn api.main:create_app --factory --reload`.
+- `backend/db/session.py` & `backend/tests/unit/test_health.py`: normalized `asyncpg.PostgresError` in `check_db_connection()` to SQLAlchemy `OperationalError` so driver errors follow the `503` JSON path; added `test_health_asyncpg_auth_error_returns_503`.
+- `docker-compose.yml` & `.env.example`: replaced hardcoded container Ollama URL with `${OLLAMA_CONTAINER_BASE_URL:-http://host.docker.internal:11434}`, documented separately from host-side `OLLAMA_BASE_URL`.
+- `scripts/smoke_ollama.py`: enforced `str` checks on `tool` and `answer` and added `_validate_calculator_dispatch()` verifying `action == "tool"`, `tool == "calculator"`, and non-empty string `args.expression`.
+- `ISSUES_BACKLOG.md`: clarified Issue #14 (`evaluations.score` nullability/omission), Issue #15 (3-way empty retrieval/label handling), Issue #22 (unified `calibration_labels.csv` schema + adjudication rule), Issue #23 (ripgrep `-g "*.py"` + injection symbols), Issue #25 (`pass^k` requires all `k` trials to succeed; `condition` schema options), and Issue #33 (moved `git tag p0-frozen` to Issue #34 only).
+
+**Why:**
+- Fixes valid correctness, contract, and documentation issues flagged by CodeRabbit on the `phase-0-issues-1-4` PR.
+
+**Tests:**
+- Added: `test_health_asyncpg_auth_error_returns_503` (in `backend/tests/unit/test_health.py`).
+- Status: all passing — `pytest tests/unit/ -v` (`8 passed in 1.67s`), `ruff check api db tests` (`All checks passed!`), `docker compose config` default + override verified, live `GET /health` `200`, `scripts/smoke_ollama.py` negative checks (5/5) + live run (`[PASS]`, exit `0`).
+
+**Self-review notes:**
+- Skipped unauthenticated `/health` DB-engine isolation finding (single-user localhost tool with no auth per ADR-004).
+- Earlier append-only log entry left untouched; its commit hash correction is recorded in `7cc33ca`.
+
+**Commit:** `7cc33ca` — `phase-0: address CodeRabbit PR review findings`
+
+## [2026-12-21 19:16] phase-0: build DB URL via SQLAlchemy URL.create
+
+**What changed:**
+- `docker-compose.yml`: removed raw `DATABASE_URL` interpolation from `backend`; passed `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_HOST=postgres`, and `POSTGRES_PORT=5432` separately.
+- `backend/db/config.py`: changed `database_url` to `str | URL` (with `arbitrary_types_allowed=True`) and added `@model_validator(mode="before")` (`_build_database_url`) constructing `URL.create(drivername="postgresql+asyncpg", ...)` when `DATABASE_URL` is absent and all four required `POSTGRES_*` vars are set.
+- `backend/db/session.py`: passed `settings.database_url` directly to `create_async_engine(...)`.
+- `backend/tests/unit/test_config.py`: cleared `POSTGRES_*` vars in `test_settings_raises_without_required_env` and added `test_settings_encodes_special_chars_in_password` (`p@ss:w/ord#%?`).
+
+**Why:**
+- Prevents passwords containing URL delimiters (such as `@`, `:`, `/`, `#`, `%`, `?`) from being mis-parsed by SQLAlchemy when PostgreSQL receives the literal password.
+
+**Tests:**
+- Added: `test_settings_encodes_special_chars_in_password` (in `backend/tests/unit/test_config.py`).
+- Status: all passing — `pytest tests/unit/ -v` (`9 passed in 1.64s`), `ruff check api db tests` (`All checks passed!`), `docker compose config --quiet` (exit `0`), recreated `agentguard_backend` env verified (no `DATABASE_URL`, separate `POSTGRES_*` vars), live `GET /health` returned `200` (`database: connected`).
+
+**Self-review notes:**
+- `agentcontext.md` Section 5 updated to note `settings.database_url` may be `str | sqlalchemy.engine.URL` for downstream consumers (Alembic, `seed_db.py`).
+
+**Commit:** `276df36` — `phase-0: build DB URL via SQLAlchemy URL.create from separate env vars`
