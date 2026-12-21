@@ -97,3 +97,45 @@
 - Earlier entries remain untouched per `implementation.md` Section 3.
 
 **Commit:** pending (included in CodeRabbit review-fixes commit on `phase-0-issues-1-4`)
+
+## [2026-12-21 19:16] phase-0: address CodeRabbit PR review findings
+
+**What changed:**
+- `README.md`: updated local startup command to `uvicorn api.main:create_app --factory --reload`.
+- `backend/db/session.py` & `backend/tests/unit/test_health.py`: normalized `asyncpg.PostgresError` in `check_db_connection()` to SQLAlchemy `OperationalError` so driver errors follow the `503` JSON path; added `test_health_asyncpg_auth_error_returns_503`.
+- `docker-compose.yml` & `.env.example`: replaced hardcoded container Ollama URL with `${OLLAMA_CONTAINER_BASE_URL:-http://host.docker.internal:11434}`, documented separately from host-side `OLLAMA_BASE_URL`.
+- `scripts/smoke_ollama.py`: enforced `str` checks on `tool` and `answer` and added `_validate_calculator_dispatch()` verifying `action == "tool"`, `tool == "calculator"`, and non-empty string `args.expression`.
+- `ISSUES_BACKLOG.md`: clarified Issue #14 (`evaluations.score` nullability/omission), Issue #15 (3-way empty retrieval/label handling), Issue #22 (unified `calibration_labels.csv` schema + adjudication rule), Issue #23 (ripgrep `-g "*.py"` + injection symbols), Issue #25 (`pass^k` requires all `k` trials to succeed; `condition` schema options), and Issue #33 (moved `git tag p0-frozen` to Issue #34 only).
+
+**Why:**
+- Fixes valid correctness, contract, and documentation issues flagged by CodeRabbit on the `phase-0-issues-1-4` PR.
+
+**Tests:**
+- Added: `test_health_asyncpg_auth_error_returns_503` (in `backend/tests/unit/test_health.py`).
+- Status: all passing — `pytest tests/unit/ -v` (`8 passed in 1.67s`), `ruff check api db tests` (`All checks passed!`), `docker compose config` default + override verified, live `GET /health` `200`, `scripts/smoke_ollama.py` negative checks (5/5) + live run (`[PASS]`, exit `0`).
+
+**Self-review notes:**
+- Skipped unauthenticated `/health` DB-engine isolation finding (single-user localhost tool with no auth per ADR-004).
+- Earlier append-only log entry left untouched; its commit hash correction is recorded in `7cc33ca`.
+
+**Commit:** `7cc33ca` — `phase-0: address CodeRabbit PR review findings`
+
+## [2026-12-21 19:16] phase-0: build DB URL via SQLAlchemy URL.create
+
+**What changed:**
+- `docker-compose.yml`: removed raw `DATABASE_URL` interpolation from `backend`; passed `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_HOST=postgres`, and `POSTGRES_PORT=5432` separately.
+- `backend/db/config.py`: changed `database_url` to `str | URL` (with `arbitrary_types_allowed=True`) and added `@model_validator(mode="before")` (`_build_database_url`) constructing `URL.create(drivername="postgresql+asyncpg", ...)` when `DATABASE_URL` is absent and all four required `POSTGRES_*` vars are set.
+- `backend/db/session.py`: passed `settings.database_url` directly to `create_async_engine(...)`.
+- `backend/tests/unit/test_config.py`: cleared `POSTGRES_*` vars in `test_settings_raises_without_required_env` and added `test_settings_encodes_special_chars_in_password` (`p@ss:w/ord#%?`).
+
+**Why:**
+- Prevents passwords containing URL delimiters (such as `@`, `:`, `/`, `#`, `%`, `?`) from being mis-parsed by SQLAlchemy when PostgreSQL receives the literal password.
+
+**Tests:**
+- Added: `test_settings_encodes_special_chars_in_password` (in `backend/tests/unit/test_config.py`).
+- Status: all passing — `pytest tests/unit/ -v` (`9 passed in 1.64s`), `ruff check api db tests` (`All checks passed!`), `docker compose config --quiet` (exit `0`), recreated `agentguard_backend` env verified (no `DATABASE_URL`, separate `POSTGRES_*` vars), live `GET /health` returned `200` (`database: connected`).
+
+**Self-review notes:**
+- `agentcontext.md` Section 5 updated to note `settings.database_url` may be `str | sqlalchemy.engine.URL` for downstream consumers (Alembic, `seed_db.py`).
+
+**Commit:** `276df36` — `phase-0: build DB URL via SQLAlchemy URL.create from separate env vars`
