@@ -208,6 +208,33 @@ async def test_add_span_rejects_non_json_serializable_attributes(bad_attrs: dict
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "bad_attrs",
+    [
+        {"text": "bad\x00value"},
+        {"nested": [{"text": "a\x00b"}]},
+        {"bad\x00key": "value"},
+    ],
+)
+async def test_add_span_rejects_nul_bytes_and_allows_error_close(bad_attrs: dict[str, Any]) -> None:
+    session = _MockSession()
+    collector = TraceCollector(session)  # type: ignore[arg-type]
+    run = await collector.start_run(benchmark_item_id=1, provider="ollama", model_name="phi4-mini")
+
+    with pytest.raises(ValueError, match="U\\+0000"):
+        collector.add_span(
+            "tool_call",
+            "nul_attr",
+            started_at=datetime.now(UTC),
+            attributes=bad_attrs,
+        )
+
+    await collector.close("error")
+    assert run.status == "error"
+    assert [s.span_type for s in session.commits[1]] == ["agent_run"]
+
+
+@pytest.mark.asyncio
 async def test_add_span_copies_mutable_attributes() -> None:
     session = _MockSession()
     collector = TraceCollector(session)  # type: ignore[arg-type]

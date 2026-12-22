@@ -15,8 +15,12 @@ _VALID_CHILD_SPAN_TYPES = frozenset({"llm_call", "retrieval", "tool_call"})
 
 
 def _validate_json_value(value: Any, path: str) -> Any:
-    """Validate and copy JSONB-safe primitives/lists/dicts; reject SDK/ORM/non-finite values."""
-    if value is None or isinstance(value, (bool, int, str)):
+    """Validate and copy JSONB-safe primitives/lists/dicts; reject SDK/ORM/non-finite/NUL values."""
+    if value is None or isinstance(value, (bool, int)):
+        return value
+    if isinstance(value, str):
+        if "\x00" in value:
+            raise ValueError(f"Null byte U+0000 at {path} is not JSONB-serializable")
         return value
     if isinstance(value, float):
         if not math.isfinite(value):
@@ -28,7 +32,9 @@ def _validate_json_value(value: Any, path: str) -> Any:
         clean: dict[str, Any] = {}
         for key, item in value.items():
             if not isinstance(key, str):
-                raise TypeError(f"Non-string dict key {key!r} at {path} is not JSON-serializable")
+                raise TypeError(f"Non-string dict key {key!r} at {path} is not JSONB-serializable")
+            if "\x00" in key:
+                raise ValueError(f"Null byte U+0000 in dict key at {path} is not JSONB-serializable")
             clean[key] = _validate_json_value(item, f"{path}.{key}")
         return clean
     raise TypeError(

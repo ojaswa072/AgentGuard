@@ -458,3 +458,24 @@
 - Earlier-phase files modified: `backend/api/main.py` (+7), `backend/agent/runtime.py` (+16/-1), `docker-compose.yml` (+2/-1).
 
 **Commit:** pending (CodeRabbit review-fixes commit on `phase-2-tracing`)
+
+## [2026-12-22 16:59] phase-2: reject U+0000 in JSONB attributes and retry stale-run reconciliation
+
+**What changed:**
+- `backend/tracing/collector.py`: updated `_validate_json_value()` to reject `U+0000` (`"\x00"`) in both string values and dict keys with `ValueError` before buffering (covers `start_run()`, `add_span()`, and `set_root_attributes()`).
+- `backend/api/routers/runs.py`: added `_stale_runs_reconciled`, `reset_reconciliation_state()`, and `_ensure_reconciled(*, max_active=0)` so if startup reconciliation fails while Postgres is unavailable, the next `/runs` request (`POST`, `GET /runs`, or `GET /runs/{id}`) retries automatically until it succeeds (zero overhead once reconciled).
+- `backend/api/main.py` (Phase 0): reset `_stale_runs_reconciled` on startup and noted retry in warning log.
+- Tests: added 3 parametrized `U+0000` cases in `backend/tests/unit/test_collector.py` (`test_add_span_rejects_nul_bytes_and_allows_error_close`) and `test_reconcile_stale_runs_retries_on_request_after_failure` in `backend/tests/integration/test_runs_api.py`.
+
+**Why:**
+- Addresses CodeRabbit's remaining inline (`U+0000` JSONB rejection) and startup-reconciliation retry findings on `phase-2-tracing`.
+
+**Tests:**
+- Added: 4 tests (`test_collector.py` +3, `test_runs_api.py` +1).
+- Status: all passing — `pytest -v` (`93 passed in 11.08s`, including collector, runtime, model, and Runs API tests against PostgreSQL), `ruff check .` (`All checks passed!`), `agentguard_backend` confirmed bound to `127.0.0.1:8000->8000/tcp`, `0` leftover `test_runs_*` schemas, `0` rows in `public.runs`.
+
+**Self-review notes:**
+- Durable trace replay after a failed `close()` DB commit and multi-worker admission coordination remain intentionally out of scope per ADR-004 / ADR-010 (single-user local tool, single `uvicorn` worker in `backend/Dockerfile`; fallback `UPDATE runs SET status='error'` guarantees no row stays stuck at `running`).
+- Earlier-phase file touched: `backend/api/main.py` (+3/-2).
+
+**Commit:** pending (follow-up review-fixes commit on `phase-2-tracing`)

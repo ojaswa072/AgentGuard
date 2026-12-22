@@ -69,6 +69,7 @@ async def api_env():
     session_module._engine = test_engine
     session_module._session_factory = test_factory
     runs_module._active_runs = 0
+    runs_module.reset_reconciliation_state()
 
     async with test_factory() as session:
         item = BenchmarkItem(question="What is 12 * 4?", category="answerable", expected_answer="48")
@@ -82,6 +83,7 @@ async def api_env():
             yield client, item_id
     finally:
         runs_module._active_runs = 0
+        runs_module.reset_reconciliation_state()
         session_module._engine = prev_engine
         session_module._session_factory = prev_factory
         await test_engine.dispose()
@@ -275,6 +277,52 @@ async def test_reconcile_stale_runs_marks_only_running_rows_error(api_env) -> No
         assert refreshed_stale is not None and refreshed_stale.status == "error"
         assert refreshed_stale.ended_at is not None
         assert refreshed_done is not None and refreshed_done.status == "completed"
+
+
+@pytest.mark.asyncio
+async def test_reconcile_stale_runs_retries_on_request_after_failure(
+    api_env,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sqlalchemy.exc import OperationalError
+
+    client, item_id = api_env
+    async with session_module.get_session_factory()() as session:
+        stale = Run(
+            benchmark_item_id=item_id,
+            provider="ollama",
+            model_name="phi4-mini",
+            status="running",
+        )
+        session.add(stale)
+        await session.commit()
+        stale_id = stale.id
+
+    real_reconcile = runs_module.reconcile_stale_runs
+    attempts = 0
+
+    async def _flaky_reconcile() -> int:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise OperationalError("UPDATE runs", {}, Exception("db down"))
+        return await real_reconcile()
+
+    monkeypatch.setattr(runs_module, "reconcile_stale_runs", _flaky_reconcile)
+    runs_module.reset_reconciliation_state()
+
+    # First request defers reconciliation (DB unavailable); second retries and recovers the row.
+    first = await client.get(f"/runs/{stale_id}")
+    assert first.status_code == 200
+    assert first.json()["status"] == "running"
+    assert runs_module._stale_runs_reconciled is False
+
+    second = await client.get(f"/runs/{stale_id}")
+    assert second.status_code == 200
+    assert second.json()["status"] == "error"
+    assert second.json()["ended_at"] is not None
+    assert runs_module._stale_runs_reconciled is True
+    assert attempts == 2
 
 
 @pytest.mark.asyncio

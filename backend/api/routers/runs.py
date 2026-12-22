@@ -6,6 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.context import AgentContext
@@ -32,13 +33,20 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-# Single local Ollama GPU (4 GB VRAM): cap in-process concurrent runs to prevent pile-ups.
+# Single local Ollama GPU (4 GB VRAM), single uvicorn worker (ADR-004/ADR-010).
 _MAX_CONCURRENT_RUNS = 1
 _active_runs = 0
+_stale_runs_reconciled = False
+
+
+def reset_reconciliation_state() -> None:
+    global _stale_runs_reconciled
+    _stale_runs_reconciled = False
 
 
 async def reconcile_stale_runs() -> int:
     """Mark any runs left in 'running' status from a prior process lifetime as 'error'."""
+    global _stale_runs_reconciled
     async with get_session_factory()() as session:
         result = await session.execute(
             update(Run)
@@ -46,7 +54,19 @@ async def reconcile_stale_runs() -> int:
             .values(status="error", ended_at=datetime.now(UTC))
         )
         await session.commit()
+        _stale_runs_reconciled = True
         return int(result.rowcount or 0)
+
+
+async def _ensure_reconciled(*, max_active: int = 0) -> None:
+    if _stale_runs_reconciled or _active_runs > max_active:
+        return
+    try:
+        recovered = await reconcile_stale_runs()
+        if recovered:
+            logger.warning("Reconciled %d abandoned running run(s) to error", recovered)
+    except (SQLAlchemyError, OSError) as exc:
+        logger.warning("Deferred stale run reconciliation: %s", exc)
 
 
 def _condition_expr():
@@ -180,6 +200,8 @@ async def create_run(
     _active_runs += 1
     scheduled = False
     try:
+        # No Run row has been created for this request yet, so active_runs == 1 means none are live.
+        await _ensure_reconciled(max_active=1)
         item = await db.get(BenchmarkItem, payload.benchmark_item_id)
         if item is None:
             raise HTTPException(
@@ -221,6 +243,7 @@ async def list_runs(
     page_size: int = Query(default=20, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
 ) -> RunListResponse:
+    await _ensure_reconciled()
     condition_col = _condition_expr()
     filters = []
     if condition is not None:
@@ -252,6 +275,7 @@ async def get_run(
     run_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
 ) -> RunDetailResponse:
+    await _ensure_reconciled()
     row = (
         await db.execute(
             select(Run, _condition_expr().label("condition")).where(Run.id == run_id)
