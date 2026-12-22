@@ -77,6 +77,31 @@ def test_ollama_provider_rejects_malformed_response(settings: Settings) -> None:
         provider.close()
 
 
+def test_ollama_provider_sends_format_json_when_json_mode_enabled(
+    settings: Settings,
+) -> None:
+    messages = [{"role": "user", "content": "return json"}]
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        assert json.loads(request.content) == {
+            "model": "test-model",
+            "messages": messages,
+            "stream": False,
+            "format": "json",
+        }
+        return httpx.Response(200, json={"message": {"content": '{"ok": true}'}})
+
+    provider = OllamaProvider(
+        settings,
+        transport=httpx.MockTransport(handle_request),
+        json_mode=True,
+    )
+    try:
+        assert provider.complete(messages) == '{"ok": true}'
+    finally:
+        provider.close()
+
+
 def test_gemini_provider_is_a_p1_stub() -> None:
     with pytest.raises(
         NotImplementedError, match="GeminiProvider is a P1 feature"

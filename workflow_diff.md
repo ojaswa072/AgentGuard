@@ -265,3 +265,24 @@
 - No earlier-phase files touched. Phase 1 stays unchecked until user completes Gate 1 manual verification.
 
 **Commit:** `f44503a` — `phase-1: add AgentRuntime ReAct loop and run_agent CLI — closes #10`
+
+## [2026-12-22 13:45] phase-1: add optional json_mode to OllamaProvider (Gate 1 follow-up)
+
+**What changed:**
+- `backend/providers/ollama.py`: added optional keyword-only `json_mode: bool = False` to `OllamaProvider.__init__`; sends `"format": "json"` in `/api/chat` payload when enabled (default `False` keeps existing callers/tests unchanged).
+- `scripts/run_agent.py`: enabled `json_mode=True` on `OllamaProvider`.
+- `backend/tests/unit/test_providers.py`: added `test_ollama_provider_sends_format_json_when_json_mode_enabled`.
+
+**Why:**
+- User's live Gate 1 verification showed `phi4-mini` returned plain prose (`"I'm sorry, but I can't assist with that."`) on `"What is the Wi-Fi password?"`, exhausting all 3 parse retries. Enabling Ollama's native `format: "json"` ensures valid JSON output (including safe refusals) while preserving `AgentRuntime`'s retry/validation for semantic schema errors.
+
+**Tests:**
+- Added: `test_ollama_provider_sends_format_json_when_json_mode_enabled` (in `backend/tests/unit/test_providers.py`).
+- Status: all passing — `pytest tests/unit/ -v` (`55 passed in 2.92s`), `ruff check .` and `ruff check scripts/run_agent.py` (`All checks passed!`).
+- Live re-run of user's 3 Gate 1 questions (0 parse errors, 0 retries, 16s total): Q1 `(15 + 5) * 3` → `60.0` (2 steps, `completed`), Q2 `late_fee` → `50 USD` (2 steps, `completed`), Q3 `Wi-Fi password` → JSON refusal (1 step, `completed`).
+
+**Self-review notes:**
+- Minimal edit to earlier backlog #5 file (`backend/providers/ollama.py`) approved explicitly by user (Option 1).
+- Phase 1 checkbox & Gate 1 remain open until user re-runs and confirms Manual Verification Steps.
+
+**Commit:** included in `json_mode` follow-up commit on `phase-1-agent-runtime`

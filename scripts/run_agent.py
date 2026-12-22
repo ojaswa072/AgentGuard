@@ -43,7 +43,11 @@ def main() -> int:
     max_steps = args.max_steps if args.max_steps is not None else settings.agent_max_steps
     model_name = settings.ollama_model if args.provider == "ollama" else (settings.gemini_model or "gemini")
 
-    provider = OllamaProvider(settings) if args.provider == "ollama" else GeminiProvider()
+    provider = (
+        OllamaProvider(settings, json_mode=True)
+        if args.provider == "ollama"
+        else GeminiProvider()
+    )
     executor = ToolExecutor(
         {
             "calculator": CalculatorTool(),
