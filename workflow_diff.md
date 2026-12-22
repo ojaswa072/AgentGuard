@@ -405,3 +405,25 @@
 - Earlier-phase file touched (user-approved): `backend/api/main.py`; Issue #11 helper extracted: `TraceCollector.attach_run()`.
 
 **Commit:** `a4b312a` — `phase-2: add Runs API endpoints and async background execution — closes #13`
+
+## [2026-12-22 15:45] phase-2: Gate 2 manual verification passed
+
+**What changed:**
+- Updated `agentcontext.md`: checked off Phase 2, marked Gate 2 `Passed (2026-12-22)`, advanced active phase to Phase 3 — Deterministic Evaluators, and updated Section 5 Session Handoff Note (referencing commit `2249428` for the Issue #12 docs commit).
+- Cleaned up the manual verification test rows (`DELETE FROM runs; DELETE FROM benchmark_items;` → `0` items, `0` runs, `0` spans).
+
+**Why:**
+- Ojaswa manually verified Gate 2 end-to-end against live host Ollama (`phi4-mini`) via `POST /runs`, `GET /runs/{id}`, and direct `psql` counts:
+  - Run `944be0cb-d577-412b-834a-57d91418ad9f`: `POST /runs` returned immediately with `status: "running"` (did not block `GET /runs`).
+  - Completed in ~15s with `status: "completed"` and `final_answer: "The result of (15 + 5) * 3 is 60."`.
+  - Span hierarchy verified 1-level deep with strictly ordered timestamps: `agent_run` root (`parent_span_id: null`) → `llm_call` step 1 (`242/27` tokens) → `tool_call` `calculator` (`output: 60.0`) → `llm_call` step 2 (`302/23` tokens).
+  - DB counts matched: `runs=1`, `spans: agent_run=1, llm_call=2, tool_call=1`.
+
+**Tests:**
+- Added: none (documentation closure + manual test-row cleanup only).
+- Status: Gate 2 manual verification passed; automated suite remains `81 passed in 7.71s`, `ruff check .` clean, DB clean (`0` rows).
+
+**Self-review notes:**
+- Phase 2 complete and ready to push/PR (`phase-2-tracing`, closes GitHub #11, #12, #13). Strictly linear history preserved (7 commits total including this Gate 2 closure commit; no merge commits).
+
+**Commit:** pending (this Gate 2 closure docs commit on `phase-2-tracing`)

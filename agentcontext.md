@@ -7,15 +7,15 @@
 ## 1. Project Current State
 
 **Version:** 0.1.0 (pre-implementation)
-**Active phase:** Phase 2 — Tracing Infrastructure (Phase 1 complete)
+**Active phase:** Phase 3 — Deterministic Evaluators (Phase 2 complete)
 **Last updated:** 2026-12-22
-**Last updated by:** Phase 2 Issues #10–#12 implemented on `phase-2-tracing` (awaiting Gate 2 manual verification)
+**Last updated by:** Phase 2 complete — Gate 2 manually verified by Ojaswa
 
 ### Milestone Checklist
 
 - [x] Phase 0 — Project setup (repo scaffold, Docker Compose, FastAPI skeleton, Ollama smoke test)
 - [x] Phase 1 — Reference agent (ReAct loop, 3 tools, provider interface)
-- [ ] Phase 2 — Tracing infrastructure (runs/spans persisted, `GET /runs/{id}`)
+- [x] Phase 2 — Tracing infrastructure (runs/spans persisted, `GET /runs/{id}`)
 - [ ] Phase 3 — Deterministic evaluators (Task Success, Retrieval Relevance, Tool Correctness)
 - [ ] Phase 4 — Benchmark + real retrieval (corpus seeded, 40–50 items labeled, pgvector search live)
 - [ ] Phase 5 — Groundedness judge + human calibration (agreement rate computed and recorded)
@@ -29,7 +29,7 @@
 | Gate | Target | Status |
 |---|---|---|
 | Gate 1 — Agent runs locally | End of Phase 1 | Passed (2026-12-22) |
-| Gate 2 — Tracing works | End of Phase 2 | Not started |
+| Gate 2 — Tracing works | End of Phase 2 | Passed (2026-12-22) |
 | Gate 3 — Deterministic evaluation works | End of Phase 3 | Not started |
 | Gate 4 — Groundedness judge works (calibrated) | End of Phase 5 | Not started |
 | Gate 5 — Failure injection works | End of Phase 6 | Not started |
@@ -130,6 +130,6 @@ Pin exact versions here as soon as they're installed in Phase 0 — an agent pic
 
 *(Fill this in at the end of every session so the next session — human or agent — can resume without re-reading the whole history.)*
 
-**Last session ended at:** Phase 2 Issues #10, #11, and #12 implemented on `phase-2-tracing` (`a439456`, `875a21f`, `df3d588`, `8c5bb8d`, `a4b312a`, plus Issue #12 docs commit; `81/81` tests passing, `ruff check .` clean). Phase 2 & Gate 2 remain open awaiting Ojaswa's manual verification.
-**Next task to pick up:** Run Gate 2 Manual Verification (`POST /runs`, `GET /runs/{id}` span-tree inspection, `psql` row/group counts). Once confirmed, mark Phase 2 & Gate 2 passed, open/merge the `phase-2-tracing` PR, and start Phase 3 — Deterministic Evaluators (Issues #13–#16).
-**Anything mid-flight / uncommitted:** `phase-2-tracing` has 6 linear commits (no merge commits), ready to push/PR after Gate 2 manual verification passes. Locked schema decisions in ADR-011 (`evaluations.score` nullable; `runs.condition` derived via `COALESCE(failure_config->>'mode', 'normal')`). `agentguard_db` is healthy on `agentguard_default:5432` after stopping `postgres-db`. `POST /runs` uses `OllamaProvider(settings, json_mode=True)` via `asyncio.to_thread()` inside `BackgroundTasks` with a fresh `AsyncSession` (`get_session_factory()`). Note: `settings.database_url` may be `str | sqlalchemy.engine.URL`. `AgentRuntime` emits `gen_ai.*` attributes with zero raw search text in spans. Benchmark domain locked to College Policy Handbook.
+**Last session ended at:** Phase 2 complete and Gate 2 passed on `phase-2-tracing` (`a439456`, `875a21f`, `df3d588`, `8c5bb8d`, `a4b312a`, `2249428`, plus Gate 2 closure commit) — live run `944be0cb-d577-412b-834a-57d91418ad9f` verified end-to-end (`81/81` tests passing, `ruff check .` clean, test rows cleaned up).
+**Next task to pick up:** Push and PR/merge `phase-2-tracing` (closes GitHub #11, #12, #13), sync `main`, then start Phase 3 — Deterministic Evaluators (Issues #13–#16).
+**Anything mid-flight / uncommitted:** `phase-2-tracing` ready to push (7 linear commits total including Gate 2 docs closure; no merge commits). Locked schema decisions in ADR-011 (`evaluations.score` nullable; `runs.condition` derived via `COALESCE(failure_config->>'mode', 'normal')`). `agentguard_db` is healthy on `agentguard_default:5432` after stopping `postgres-db`. `POST /runs` uses `OllamaProvider(settings, json_mode=True)` via `asyncio.to_thread()` inside `BackgroundTasks` with a fresh `AsyncSession` (`get_session_factory()`). Note: `settings.database_url` may be `str | sqlalchemy.engine.URL`. `AgentRuntime` emits `gen_ai.*` attributes with zero raw search text in spans. Benchmark domain locked to College Policy Handbook.
