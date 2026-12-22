@@ -163,3 +163,23 @@
 - Phase 0 PR #25 was previously squash-merged to `main` as `017e571` (matching local `phase-0-issues-1-4` byte-for-byte).
 
 **Commit:** `e4c5ea3` — `phase-1: add LLMProvider ABC, OllamaProvider, and GeminiProvider stub — closes #6`
+
+## [2026-12-22 12:26] phase-1: AgentContext per-run state dataclass (backlog #6 / GitHub #7)
+
+**What changed:**
+- Added `backend/agent/context.py` (`AgentState` Literal and `@dataclass AgentContext` with exact 10 fields and `field(default_factory=list)` for mutable lists).
+- Added `backend/tests/unit/test_context.py` (7 unit tests covering field contract, defaults, type hints, mutable-default isolation, valid states, and `failure_config`).
+- Updated `ISSUES_BACKLOG.md` (checked off Issue #6) and `agentcontext.md` (Section 1 + Section 5 handoff note).
+
+**Why:**
+- Satisfies ADR-002 and backlog Issue #6 (GitHub Issue #7): provides an isolated mutable container per agent run holding doc IDs/scores rather than full document text.
+
+**Tests:**
+- Added: `backend/tests/unit/test_context.py` (7 tests).
+- Status: all passing — `pytest /tmp/pr7_review/backend/tests/unit/ -v` (`16 passed in 1.39s` on `9b5a8c9` prior to merge), `ruff check` (`All checks passed!`), `git diff --check` clean.
+
+**Self-review notes:**
+- Contributor PR from `pandeyprincekumar307-sketch:p1/issue-7-agent-context`, squash-merged to `main` as `c8bf43c`.
+- Zero overlap with earlier-phase files or `e4c5ea3`.
+
+**Commit:** `c8bf43c` — `phase-1: add AgentContext per-run state dataclass — closes #7`

@@ -139,11 +139,11 @@ The agent must never import a specific LLM SDK directly — all calls go through
 `AgentContext` is the single mutable state object for one agent run. It holds messages, retrieved document IDs (not full text), tool results, and the current step index. It must never accumulate full document text (only IDs and scores) and must never carry state across runs.
 
 **Acceptance Criteria:**
-- [ ] `AgentContext` is a `dataclass` (not a `dict`, not a `Pydantic` model — the simplest structure that works)
-- [ ] Fields: `run_id`, `benchmark_item_id`, `provider`, `model_name`, `step_index`, `messages`, `retrieved_doc_ids`, `tool_results`, `state`, `failure_config`
-- [ ] `retrieved_doc_ids` is a `list[tuple[int, float]]` (id, score) — never stores full document text
-- [ ] A new instance is created per run — no class-level mutable state
-- [ ] `pytest backend/tests/unit/test_context.py` passes
+- [x] `AgentContext` is a `dataclass` (not a `dict`, not a `Pydantic` model — the simplest structure that works)
+- [x] Fields: `run_id`, `benchmark_item_id`, `provider`, `model_name`, `step_index`, `messages`, `retrieved_doc_ids`, `tool_results`, `state`, `failure_config`
+- [x] `retrieved_doc_ids` is a `list[tuple[int, float]]` (id, score) — never stores full document text
+- [x] A new instance is created per run — no class-level mutable state
+- [x] `pytest backend/tests/unit/test_context.py` passes
 
 **Technical Specs:**
 - `backend/agent/context.py`
