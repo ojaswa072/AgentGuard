@@ -330,3 +330,27 @@
 - No earlier-phase files touched.
 
 **Commit:** included in CodeRabbit follow-up commit on `phase-1-agent-runtime`
+
+
+## [2026-12-22 15:32] phase-2: SQLAlchemy ORM models + initial Alembic migration (backlog #10 / GitHub #11)
+
+**What changed:**
+- Added `backend/db/models.py`: SQLAlchemy 2.0 ORM models `Document`, `BenchmarkItem`, `Run`, `Span`, and `Evaluation` (no `users`/`agents` tables per ADR-004). Maps `Document.doc_metadata` to DB column `"metadata"` (`DeclarativeBase.metadata` is reserved), `Document.embedding` to `Vector(384)` with `ivfflat` (`vector_cosine_ops`), UUID PKs via `gen_random_uuid()`, DB-level `CheckConstraint`s for `benchmark_items.category`, `runs.status`, and `spans.span_type`, cascade deletes (`ondelete="CASCADE"` + `passive_deletes=True`), `evaluations.score` as `FLOAT NULL` (ADR-011), and no redundant `runs.condition` column (derived via `COALESCE(failure_config->>'mode', 'normal')`, ADR-011).
+- Added `backend/db/migrations/{alembic.ini,env.py,script.py.mako,versions/0001_initial_schema.py}`: async Alembic setup passing `settings.database_url` directly to `create_async_engine()` (preserving `str | sqlalchemy.engine.URL` and rendering password unmasked only in offline `--sql` mode). `upgrade()` runs `CREATE EXTENSION IF NOT EXISTS vector` and creates all 5 tables + 4 indexes; `downgrade()` drops indexes/tables in reverse FK order while keeping the `vector` extension installed.
+- Added `backend/tests/integration/test_models.py`: 6 integration tests using a per-test `NullPool` engine and rolled-back outer transaction with savepoints covering tables/indexes/`evaluations.score` nullability, full 5-model round-trip (including 384-dim vector + `COALESCE(failure_config->>'mode', 'normal')`), all 3 `CheckConstraint` rejections, and `ON DELETE CASCADE` across root+child spans and evaluations.
+- Updated `ISSUES_BACKLOG.md` (checked off Issue #10), `agentcontext.md` (added ADR-011, updated Section 1 byline and Section 5 handoff note; Phase 2 and Gate 2 remain unchecked/open).
+
+**Why:**
+- Establishes the persistent PostgreSQL + pgvector schema required by `docs/blueprint.md` §4.1 and Phase 2 tracing (`TraceCollector`, Runs API), locking the two Option A schema decisions explicitly in ADR-011.
+
+**Tests:**
+- Added: `backend/tests/integration/test_models.py` (6 tests).
+- Status: all passing — `alembic -c db/migrations/alembic.ini upgrade head` → `downgrade -1` → `upgrade head` → `current` (`0001_initial_schema (head)`), offline `--sql` generation verified (`OFFLINE_OK`), `compare_metadata` drift check returned `DIFFS: []`, `pytest -v` (`63 passed in 3.96s`), `ruff check .` (`All checks passed!`), live `GET /health` `200`, zero leaked rows across all 5 tables, and zero `os.getenv`/`os.environ` calls in `backend/`.
+
+**Self-review notes:**
+- During verification, `agentguard_backend` initially failed DNS lookup for `postgres` because `agentguard_db` had detached from `agentguard_default` (`Networks: {}`) while `postgres-db` held host port `5432`. Resolved with user approval via `docker stop postgres-db` + `docker compose up -d postgres` (`docker-compose.yml` untouched).
+- `downgrade()` leaves the `vector` extension installed intentionally (idempotent `CREATE EXTENSION IF NOT EXISTS vector` on re-upgrade) to avoid dropping a database-level capability.
+- Phase 4 note: `ivfflat` index builds cleanly on an empty table; run `ANALYZE documents;` after seeding 80–150 docs if recall tuning is needed.
+- No earlier-phase files touched. `agentcontext.md` updated as noted above (ADR-011 + Section 1/5).
+
+**Commit:** `a439456` — `phase-2: add ORM models and initial Alembic migration — closes #11`

@@ -237,12 +237,12 @@ The core of the project: a hand-written ReAct loop that runs at most `MAX_STEPS`
 All five tables from the blueprint schema (`documents`, `benchmark_items`, `runs`, `spans`, `evaluations`) must be defined as SQLAlchemy ORM models. Alembic manages schema migrations — no manual `CREATE TABLE` statements in application code.
 
 **Acceptance Criteria:**
-- [ ] All five ORM models defined in `backend/db/models.py`
-- [ ] `alembic upgrade head` creates all tables + indexes cleanly on a fresh DB
-- [ ] `alembic downgrade -1` reverts without error
-- [ ] UUID primary keys use `gen_random_uuid()` server-side default (PostgreSQL 13+ built-in)
-- [ ] pgvector `VECTOR(384)` column on `Document` model is correctly mapped via the `pgvector` SQLAlchemy type
-- [ ] `pytest backend/tests/integration/test_models.py` passes (create + query round-trip for each model)
+- [x] All five ORM models defined in `backend/db/models.py`
+- [x] `alembic upgrade head` creates all tables + indexes cleanly on a fresh DB
+- [x] `alembic downgrade -1` reverts without error
+- [x] UUID primary keys use `gen_random_uuid()` server-side default (PostgreSQL 13+ built-in)
+- [x] pgvector `VECTOR(384)` column on `Document` model is correctly mapped via the `pgvector` SQLAlchemy type
+- [x] `pytest backend/tests/integration/test_models.py` passes (create + query round-trip for each model)
 
 **Technical Specs:**
 - `backend/db/models.py`: `Document`, `BenchmarkItem`, `Run`, `Span`, `Evaluation`
