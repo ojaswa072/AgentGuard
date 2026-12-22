@@ -8,8 +8,8 @@
 
 **Version:** 0.1.0 (pre-implementation)
 **Active phase:** Phase 1 — Reference Agent (Phase 0 complete)
-**Last updated:** 2026-12-21
-**Last updated by:** Phase 0 setup (Ojaswa)
+**Last updated:** 2026-12-22
+**Last updated by:** Phase 1 — implemented backlog #7 (3 tools) and #8 (`ToolExecutor`) on `phase-1-tools-and-executor`
 
 ### Milestone Checklist
 
@@ -129,6 +129,6 @@ Pin exact versions here as soon as they're installed in Phase 0 — an agent pic
 
 *(Fill this in at the end of every session so the next session — human or agent — can resume without re-reading the whole history.)*
 
-**Last session ended at:** Phase 0 complete and PR review fixes pushed on linear branch `phase-0-issues-1-4` (`276df36`) — Issues #1–#4 verified, CodeRabbit findings addressed (`7cc33ca`), and Docker DB credentials passed separately via SQLAlchemy `URL.create` (`276df36`). `phi4-mini:latest` pinned (`78fad5d182a7`).
-**Next task to pick up:** Merge `phase-0-issues-1-4` PR on GitHub, sync local `main`, then start Phase 1 — Reference Agent (provider interface, `AgentContext`, 3 tools, `ToolExecutor`, hand-written ReAct loop, CLI smoke script).
-**Anything mid-flight / uncommitted:** open PR branch `phase-0-issues-1-4` awaiting merge on GitHub (`main` ruleset requires PR + linear history). Note: `settings.database_url` may be `str | sqlalchemy.engine.URL` (pass directly to SQLAlchemy in Alembic/`seed_db.py`). Benchmark domain locked to College Policy Handbook (solo build; friend assisting on Q001-Q015 calibration and Q016-Q050 labeling once Phase 4 docs exist). Verify `docs/blueprint.md` Section 4.1 DDL vs benchmark JSON schema and ADR-003 corpus size before Phase 4. Note: `docs/blueprint.md` Section 2.3 is Trace Entity Relationships; canonical `AgentContext` fields are in `ISSUES_BACKLOG.md` Issue #6.
+**Last session ended at:** Phase 1 Issues #5–#6 merged (`e4c5ea3`, `c8bf43c`); Issues #7 (3 tools, `3b71113`) and #8 (`ToolExecutor`, `40c856f`) implemented and verified on `phase-1-tools-and-executor` alongside cherry-picked backlog #5/#6 docs.
+**Next task to pick up:** Open/merge PR for `phase-1-tools-and-executor` (closes GitHub #8 & #9), then implement Phase 1 Issue #9 (`AgentRuntime` ReAct loop + `scripts/run_agent.py` CLI smoke script) for Gate 1 manual verification.
+**Anything mid-flight / uncommitted:** `phase-1-tools-and-executor` ready to push as a single linear PR (includes docs for `e4c5ea3` and `c8bf43c` + Issues #7 and #8). Note: `settings.database_url` may be `str | sqlalchemy.engine.URL` (pass directly to SQLAlchemy in Alembic/`seed_db.py`). `ollama_timeout_seconds` defaults to `30.0` (adjustable via `OLLAMA_TIMEOUT_SECONDS` in `.env` / Compose). Benchmark domain locked to College Policy Handbook (solo build; friend assisting on Q001-Q015 calibration and Q016-Q050 labeling once Phase 4 docs exist). Verify `docs/blueprint.md` Section 4.1 DDL vs benchmark JSON schema and ADR-003 corpus size before Phase 4. Note: `docs/blueprint.md` Section 2.3 is Trace Entity Relationships; canonical `AgentContext` fields are in `ISSUES_BACKLOG.md` Issue #6.

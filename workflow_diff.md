@@ -139,3 +139,106 @@
 - `agentcontext.md` Section 5 updated to note `settings.database_url` may be `str | sqlalchemy.engine.URL` for downstream consumers (Alembic, `seed_db.py`).
 
 **Commit:** `276df36` — `phase-0: build DB URL via SQLAlchemy URL.create from separate env vars`
+
+## [2026-12-22 12:17] phase-1: LLMProvider ABC, OllamaProvider, and GeminiProvider stub (backlog #5 / GitHub #6)
+
+**What changed:**
+- Added `backend/providers/base.py` (`ProviderError(RuntimeError)`, `LLMProvider(ABC)` with `@abstractmethod complete(messages: list[dict[str, str]]) -> str`).
+- Added `backend/providers/ollama.py` (`OllamaProvider` using sync `httpx.Client` POST to `/api/chat`, wrapping `httpx.HTTPError`, malformed JSON/keys, and non-`str` content into `ProviderError`, plus `close()`).
+- Added `backend/providers/gemini.py` (`GeminiProvider` P1 stub raising `NotImplementedError("GeminiProvider is a P1 feature")`).
+- Added `backend/providers/__init__.py` exports and `backend/tests/unit/test_providers.py` (5 mocked-HTTP unit tests via `httpx.MockTransport`).
+- Minimal Phase 0 file updates for configurable timeout: `backend/db/config.py` (`ollama_timeout_seconds: float = 30.0`), `docker-compose.yml` (`OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-30}`), `.env.example` (`OLLAMA_TIMEOUT_SECONDS=30`).
+- Updated `ISSUES_BACKLOG.md` (checked off Issue #5) and `agentcontext.md` (Section 1 date/byline + Section 5 handoff note).
+
+**Why:**
+- Satisfies ADR-001 and backlog Issue #5 (GitHub Issue #6): isolates all LLM provider calls behind `LLMProvider` so the Phase 1 ReAct loop never imports a specific SDK or HTTP client directly.
+
+**Tests:**
+- Added: `backend/tests/unit/test_providers.py` (5 tests).
+- Status: all passing — `pytest /tmp/pr_review/backend/tests/unit/ -v` (`14 passed in 1.36s`), `ruff check` (`All checks passed!`), `docker compose config --quiet` (exit `0`).
+
+**Self-review notes:**
+- Contributor PR from `pandeyprincekumar307-sketch:p1/issue-6-llm-provider`, squash-merged to `main` as `e4c5ea3`.
+- Optional follow-up nits noted in PR review (non-blocking): `Field(default=30.0, gt=0)` on `ollama_timeout_seconds`, `_env_file=None` in the `test_providers.py` fixture, and test cases for non-string `message.content`, invalid JSON, and `ConnectError`.
+- Phase 0 PR #25 was previously squash-merged to `main` as `017e571` (matching local `phase-0-issues-1-4` byte-for-byte).
+
+**Commit:** `e4c5ea3` — `phase-1: add LLMProvider ABC, OllamaProvider, and GeminiProvider stub — closes #6`
+
+## [2026-12-22 12:26] phase-1: AgentContext per-run state dataclass (backlog #6 / GitHub #7)
+
+**What changed:**
+- Added `backend/agent/context.py` (`AgentState` Literal and `@dataclass AgentContext` with exact 10 fields and `field(default_factory=list)` for mutable lists).
+- Added `backend/tests/unit/test_context.py` (7 unit tests covering field contract, defaults, type hints, mutable-default isolation, valid states, and `failure_config`).
+- Updated `ISSUES_BACKLOG.md` (checked off Issue #6) and `agentcontext.md` (Section 1 + Section 5 handoff note).
+
+**Why:**
+- Satisfies ADR-002 and backlog Issue #6 (GitHub Issue #7): provides an isolated mutable container per agent run holding doc IDs/scores rather than full document text.
+
+**Tests:**
+- Added: `backend/tests/unit/test_context.py` (7 tests).
+- Status: all passing — `pytest /tmp/pr7_review/backend/tests/unit/ -v` (`16 passed in 1.39s` on `9b5a8c9` prior to merge), `ruff check` (`All checks passed!`), `git diff --check` clean.
+
+**Self-review notes:**
+- Contributor PR from `pandeyprincekumar307-sketch:p1/issue-7-agent-context`, squash-merged to `main` as `c8bf43c`.
+- Zero overlap with earlier-phase files or `e4c5ea3`.
+
+**Commit:** `c8bf43c` — `phase-1: add AgentContext per-run state dataclass — closes #7`
+
+## [2026-12-22 12:30] phase-1: three agent tools — Calculator, Lookup, Search stub (backlog #7 / GitHub #8)
+
+**What changed:**
+- Added `backend/agent/tools/base.py` (`ToolError` and `Tool` protocol: `name`, `description`, `run(**kwargs) -> Any`).
+- Added `backend/agent/tools/calculator.py` (`CalculatorTool` using `ast.parse(mode="eval")` + `ast.NodeVisitor`, supporting `+`, `-`, `*`, `/`, `**`, unary `-`; rejects booleans, non-numeric constants, unsafe AST nodes, `abs(exponent) > 1000`, complex roots, and maps division-by-zero including `0 ** -1` to `ToolError("division_by_zero")`).
+- Added `backend/agent/tools/lookup.py` (`LookupTool` copying mapping entries at init; returns `None` for missing keys).
+- Added `backend/agent/tools/search.py` (`SearchTool` stub returning `[]`, marked for Phase 4 Issue #17 pgvector replacement).
+- Updated `backend/agent/tools/__init__.py` exports and added `backend/tests/unit/test_tools.py` (20 test cases).
+
+**Why:**
+- Satisfies backlog Issue #7 (GitHub Issue #8) with minimal, safe tool implementations (no `eval()`/`exec()`).
+
+**Tests:**
+- Added: `backend/tests/unit/test_tools.py` (20 tests).
+- Status: all passing — `pytest tests/unit/ -v` (`45 passed in 5.34s`), `ruff check .` (`All checks passed!`).
+
+**Self-review notes:**
+- Caught and handled `0 ** -1` (`ZeroDivisionError`) and `(-2) ** 0.5` (`complex` result) in `_SafeEval.visit_BinOp`.
+- No earlier-phase files touched.
+
+**Commit:** `3b71113` — `phase-1: add Tool protocol, CalculatorTool, LookupTool, and SearchTool stub — closes #8`
+
+## [2026-12-22 12:30] phase-1: ToolExecutor and ToolResult (backlog #8 / GitHub #9)
+
+**What changed:**
+- Added `backend/agent/executor.py` (`ToolResult` TypedDict and `ToolExecutor` accepting a `dict[str, Tool]` copied at construction; returns `{"success": False, "output": None, "error": "unknown_tool"}` on missing tools, wraps exceptions into `ToolResult`, and marks the Phase 6 ADR-006 `FailureInjector` boundary).
+- Added `backend/tests/unit/test_executor.py` (4 unit tests covering valid dispatch, unknown tool, tool/kwarg/div-zero error wrapping, and registry copy isolation).
+- Updated `ISSUES_BACKLOG.md` (checked off Issues #7 and #8) and `agentcontext.md` (Section 1 + Section 5 handoff note).
+
+**Why:**
+- Satisfies ADR-006 and backlog Issue #8 (GitHub Issue #9): single tool-dispatch boundary that keeps tool failures from crashing the agent loop.
+
+**Tests:**
+- Added: `backend/tests/unit/test_executor.py` (4 tests).
+- Status: all passing — `pytest tests/unit/ -v` (`45 passed in 5.34s`), `ruff check .` (`All checks passed!`).
+
+**Self-review notes:**
+- No speculative failure-injection code added — Phase 6 wires `FailureInjector` directly at the single return boundary in `ToolExecutor.run()`.
+- Note: if merging as a single PR with squash-merge, both `closes #8` and `closes #9` should be preserved in the PR body/commit message.
+
+**Commit:** `40c856f` — `phase-1: add ToolExecutor and ToolResult — closes #9`
+
+## [2026-12-22 13:10] phase-1: type Tool.run as gradual read-only callable (CodeRabbit review)
+
+**What changed:**
+- `backend/agent/tools/base.py`: changed `Tool.run` from `def run(self, **kwargs: Any) -> Any: ...` to `@property def run(self) -> Callable[..., Any]: ...` so concrete tools (`CalculatorTool`, `LookupTool`, `SearchTool`, `_FailingTool`) satisfy `Tool` under PEP 544 strict type checkers without changing runtime call signatures or adding adapters.
+
+**Why:**
+- Resolves CodeRabbit's mypy compatibility finding for `ToolExecutor` registries in `backend/tests/unit/test_executor.py`.
+
+**Tests:**
+- Added: none (existing 45 unit tests cover runtime behavior).
+- Status: all passing — `pytest tests/unit/ -v` (`45 passed in 2.64s`), `ruff check .` (`All checks passed!`). Note: `mypy`/`pyright` are not installed in the container, so static compatibility is based on PEP 544 semantics rather than a local `mypy` run.
+
+**Self-review notes:**
+- `@property` is read-only/covariant (unlike a bare `run: Callable[..., Any]` attribute, which mypy treats as invariant/settable).
+
+**Commit:** included in CodeRabbit follow-up commit on `phase-1-tools-and-executor`

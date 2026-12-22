@@ -115,11 +115,11 @@ Per blueprint Section 18 and risk row 2, the biggest hidden risk is the local 3�
 The agent must never import a specific LLM SDK directly — all calls go through the `LLMProvider` interface. `OllamaProvider` is the concrete implementation. `GeminiProvider` is a stub that raises `NotImplementedError` until P1. This abstraction is the single place where provider-specific logic lives.
 
 **Acceptance Criteria:**
-- [ ] `LLMProvider.complete(messages: list[dict]) -> str` is the only method the agent calls
-- [ ] `OllamaProvider` makes an `httpx` POST to Ollama's `/api/chat` endpoint
-- [ ] `OllamaProvider` raises a typed `ProviderError` on HTTP failure or timeout — never lets `httpx` exceptions leak
-- [ ] `GeminiProvider` raises `NotImplementedError("GeminiProvider is a P1 feature")` on any call
-- [ ] `pytest backend/tests/unit/test_providers.py` passes (mocked HTTP calls)
+- [x] `LLMProvider.complete(messages: list[dict]) -> str` is the only method the agent calls
+- [x] `OllamaProvider` makes an `httpx` POST to Ollama's `/api/chat` endpoint
+- [x] `OllamaProvider` raises a typed `ProviderError` on HTTP failure or timeout — never lets `httpx` exceptions leak
+- [x] `GeminiProvider` raises `NotImplementedError("GeminiProvider is a P1 feature")` on any call
+- [x] `pytest backend/tests/unit/test_providers.py` passes (mocked HTTP calls)
 
 **Technical Specs:**
 - `backend/providers/base.py`: `LLMProvider(ABC)` with `@abstractmethod complete()`
@@ -139,11 +139,11 @@ The agent must never import a specific LLM SDK directly — all calls go through
 `AgentContext` is the single mutable state object for one agent run. It holds messages, retrieved document IDs (not full text), tool results, and the current step index. It must never accumulate full document text (only IDs and scores) and must never carry state across runs.
 
 **Acceptance Criteria:**
-- [ ] `AgentContext` is a `dataclass` (not a `dict`, not a `Pydantic` model — the simplest structure that works)
-- [ ] Fields: `run_id`, `benchmark_item_id`, `provider`, `model_name`, `step_index`, `messages`, `retrieved_doc_ids`, `tool_results`, `state`, `failure_config`
-- [ ] `retrieved_doc_ids` is a `list[tuple[int, float]]` (id, score) — never stores full document text
-- [ ] A new instance is created per run — no class-level mutable state
-- [ ] `pytest backend/tests/unit/test_context.py` passes
+- [x] `AgentContext` is a `dataclass` (not a `dict`, not a `Pydantic` model — the simplest structure that works)
+- [x] Fields: `run_id`, `benchmark_item_id`, `provider`, `model_name`, `step_index`, `messages`, `retrieved_doc_ids`, `tool_results`, `state`, `failure_config`
+- [x] `retrieved_doc_ids` is a `list[tuple[int, float]]` (id, score) — never stores full document text
+- [x] A new instance is created per run — no class-level mutable state
+- [x] `pytest backend/tests/unit/test_context.py` passes
 
 **Technical Specs:**
 - `backend/agent/context.py`
@@ -159,12 +159,12 @@ The agent must never import a specific LLM SDK directly — all calls go through
 The agent needs exactly 3 tools. `CalculatorTool` handles arithmetic safely (no raw `eval`). `LookupTool` does deterministic key-value lookup against a predefined dict (e.g., fee deadlines, policy dates). `SearchTool` is a stub returning an empty list — it will be replaced with real pgvector search in Issue #17 (Phase 4).
 
 **Acceptance Criteria:**
-- [ ] `CalculatorTool.run(expression: str) -> float` handles `+`, `-`, `*`, `/`, `**` with operator precedence
-- [ ] `CalculatorTool` raises `ToolError("division_by_zero")` on `/0`, never a raw `ZeroDivisionError`
-- [ ] `LookupTool.run(key: str) -> str | None` returns `None` cleanly for missing keys (agent handles gracefully)
-- [ ] `SearchTool.run(query: str) -> list` returns `[]` — clearly marked as stub in code
-- [ ] All three implement a common `Tool` protocol: `name: str`, `description: str`, `run(**kwargs) -> Any`
-- [ ] `pytest backend/tests/unit/test_tools.py` passes (edge cases: division by zero, missing key, expression parse error)
+- [x] `CalculatorTool.run(expression: str) -> float` handles `+`, `-`, `*`, `/`, `**` with operator precedence
+- [x] `CalculatorTool` raises `ToolError("division_by_zero")` on `/0`, never a raw `ZeroDivisionError`
+- [x] `LookupTool.run(key: str) -> str | None` returns `None` cleanly for missing keys (agent handles gracefully)
+- [x] `SearchTool.run(query: str) -> list` returns `[]` — clearly marked as stub in code
+- [x] All three implement a common `Tool` protocol: `name: str`, `description: str`, `run(**kwargs) -> Any`
+- [x] `pytest backend/tests/unit/test_tools.py` passes (edge cases: division by zero, missing key, expression parse error)
 
 **Technical Specs:**
 - `backend/agent/tools/calculator.py`, `lookup.py`, `search.py`
@@ -183,11 +183,11 @@ The agent needs exactly 3 tools. `CalculatorTool` handles arithmetic safely (no 
 `ToolExecutor` is the single place that dispatches a tool call by name to the correct `Tool` instance, wraps exceptions into a typed `ToolResult`, and is the single point where `FailureInjector` will be wired in Phase 6. It must never crash the agent loop — all tool errors become error results.
 
 **Acceptance Criteria:**
-- [ ] `ToolExecutor.run(tool_name: str, args: dict) -> ToolResult`
-- [ ] Unknown tool name → `ToolResult(success=False, error="unknown_tool")`
-- [ ] Tool raises exception → `ToolResult(success=False, error=str(e))`
-- [ ] Tool succeeds → `ToolResult(success=True, output=<result>)`
-- [ ] `pytest backend/tests/unit/test_executor.py` passes
+- [x] `ToolExecutor.run(tool_name: str, args: dict) -> ToolResult`
+- [x] Unknown tool name → `ToolResult(success=False, error="unknown_tool")`
+- [x] Tool raises exception → `ToolResult(success=False, error=str(e))`
+- [x] Tool succeeds → `ToolResult(success=True, output=<result>)`
+- [x] `pytest backend/tests/unit/test_executor.py` passes
 
 **Technical Specs:**
 - `backend/agent/executor.py`
