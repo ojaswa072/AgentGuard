@@ -225,3 +225,20 @@
 - Note: if merging as a single PR with squash-merge, both `closes #8` and `closes #9` should be preserved in the PR body/commit message.
 
 **Commit:** `40c856f` — `phase-1: add ToolExecutor and ToolResult — closes #9`
+
+## [2026-12-22 13:10] phase-1: type Tool.run as gradual read-only callable (CodeRabbit review)
+
+**What changed:**
+- `backend/agent/tools/base.py`: changed `Tool.run` from `def run(self, **kwargs: Any) -> Any: ...` to `@property def run(self) -> Callable[..., Any]: ...` so concrete tools (`CalculatorTool`, `LookupTool`, `SearchTool`, `_FailingTool`) satisfy `Tool` under PEP 544 strict type checkers without changing runtime call signatures or adding adapters.
+
+**Why:**
+- Resolves CodeRabbit's mypy compatibility finding for `ToolExecutor` registries in `backend/tests/unit/test_executor.py`.
+
+**Tests:**
+- Added: none (existing 45 unit tests cover runtime behavior).
+- Status: all passing — `pytest tests/unit/ -v` (`45 passed in 2.64s`), `ruff check .` (`All checks passed!`). Note: `mypy`/`pyright` are not installed in the container, so static compatibility is based on PEP 544 semantics rather than a local `mypy` run.
+
+**Self-review notes:**
+- `@property` is read-only/covariant (unlike a bare `run: Callable[..., Any]` attribute, which mypy treats as invariant/settable).
+
+**Commit:** included in CodeRabbit follow-up commit on `phase-1-tools-and-executor`

@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Any, Protocol
 
 
@@ -9,4 +10,6 @@ class Tool(Protocol):
     name: str
     description: str
 
-    def run(self, **kwargs: Any) -> Any: ...
+    # Gradual read-only callable lets concrete tools keep explicit parameter names (PEP 544).
+    @property
+    def run(self) -> Callable[..., Any]: ...
