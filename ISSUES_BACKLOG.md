@@ -115,11 +115,11 @@ Per blueprint Section 18 and risk row 2, the biggest hidden risk is the local 3�
 The agent must never import a specific LLM SDK directly — all calls go through the `LLMProvider` interface. `OllamaProvider` is the concrete implementation. `GeminiProvider` is a stub that raises `NotImplementedError` until P1. This abstraction is the single place where provider-specific logic lives.
 
 **Acceptance Criteria:**
-- [ ] `LLMProvider.complete(messages: list[dict]) -> str` is the only method the agent calls
-- [ ] `OllamaProvider` makes an `httpx` POST to Ollama's `/api/chat` endpoint
-- [ ] `OllamaProvider` raises a typed `ProviderError` on HTTP failure or timeout — never lets `httpx` exceptions leak
-- [ ] `GeminiProvider` raises `NotImplementedError("GeminiProvider is a P1 feature")` on any call
-- [ ] `pytest backend/tests/unit/test_providers.py` passes (mocked HTTP calls)
+- [x] `LLMProvider.complete(messages: list[dict]) -> str` is the only method the agent calls
+- [x] `OllamaProvider` makes an `httpx` POST to Ollama's `/api/chat` endpoint
+- [x] `OllamaProvider` raises a typed `ProviderError` on HTTP failure or timeout — never lets `httpx` exceptions leak
+- [x] `GeminiProvider` raises `NotImplementedError("GeminiProvider is a P1 feature")` on any call
+- [x] `pytest backend/tests/unit/test_providers.py` passes (mocked HTTP calls)
 
 **Technical Specs:**
 - `backend/providers/base.py`: `LLMProvider(ABC)` with `@abstractmethod complete()`

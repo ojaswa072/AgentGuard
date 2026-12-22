@@ -139,3 +139,27 @@
 - `agentcontext.md` Section 5 updated to note `settings.database_url` may be `str | sqlalchemy.engine.URL` for downstream consumers (Alembic, `seed_db.py`).
 
 **Commit:** `276df36` — `phase-0: build DB URL via SQLAlchemy URL.create from separate env vars`
+
+## [2026-12-22 12:17] phase-1: LLMProvider ABC, OllamaProvider, and GeminiProvider stub (backlog #5 / GitHub #6)
+
+**What changed:**
+- Added `backend/providers/base.py` (`ProviderError(RuntimeError)`, `LLMProvider(ABC)` with `@abstractmethod complete(messages: list[dict[str, str]]) -> str`).
+- Added `backend/providers/ollama.py` (`OllamaProvider` using sync `httpx.Client` POST to `/api/chat`, wrapping `httpx.HTTPError`, malformed JSON/keys, and non-`str` content into `ProviderError`, plus `close()`).
+- Added `backend/providers/gemini.py` (`GeminiProvider` P1 stub raising `NotImplementedError("GeminiProvider is a P1 feature")`).
+- Added `backend/providers/__init__.py` exports and `backend/tests/unit/test_providers.py` (5 mocked-HTTP unit tests via `httpx.MockTransport`).
+- Minimal Phase 0 file updates for configurable timeout: `backend/db/config.py` (`ollama_timeout_seconds: float = 30.0`), `docker-compose.yml` (`OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-30}`), `.env.example` (`OLLAMA_TIMEOUT_SECONDS=30`).
+- Updated `ISSUES_BACKLOG.md` (checked off Issue #5) and `agentcontext.md` (Section 1 date/byline + Section 5 handoff note).
+
+**Why:**
+- Satisfies ADR-001 and backlog Issue #5 (GitHub Issue #6): isolates all LLM provider calls behind `LLMProvider` so the Phase 1 ReAct loop never imports a specific SDK or HTTP client directly.
+
+**Tests:**
+- Added: `backend/tests/unit/test_providers.py` (5 tests).
+- Status: all passing — `pytest /tmp/pr_review/backend/tests/unit/ -v` (`14 passed in 1.36s`), `ruff check` (`All checks passed!`), `docker compose config --quiet` (exit `0`).
+
+**Self-review notes:**
+- Contributor PR from `pandeyprincekumar307-sketch:p1/issue-6-llm-provider`, squash-merged to `main` as `e4c5ea3`.
+- Optional follow-up nits noted in PR review (non-blocking): `Field(default=30.0, gt=0)` on `ollama_timeout_seconds`, `_env_file=None` in the `test_providers.py` fixture, and test cases for non-string `message.content`, invalid JSON, and `ConnectError`.
+- Phase 0 PR #25 was previously squash-merged to `main` as `017e571` (matching local `phase-0-issues-1-4` byte-for-byte).
+
+**Commit:** `e4c5ea3` — `phase-1: add LLMProvider ABC, OllamaProvider, and GeminiProvider stub — closes #6`
