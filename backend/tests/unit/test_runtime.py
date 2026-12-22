@@ -246,3 +246,33 @@ def test_runtime_truncates_oversized_single_question_to_token_budget() -> None:
     for call in provider.calls:
         total_tokens = sum(_message_tokens(m["content"]) for m in call)
         assert total_tokens <= _MAX_PROMPT_TOKENS
+
+
+def test_runtime_converts_non_finite_tool_output_to_failure() -> None:
+    class _InfTool:
+        name = "calc_bad"
+        description = "Returns a nested non-finite float."
+
+        def run(self, **kwargs: Any) -> dict[str, float]:
+            return {"value": float("inf")}
+
+    provider = _StubProvider(
+        [
+            json.dumps({"action": "tool", "tool": "calc_bad", "args": {}}),
+            json.dumps({"action": "answer", "answer": "Overflow handled."}),
+        ]
+    )
+    executor = ToolExecutor({"calc_bad": _InfTool()})
+    runtime = AgentRuntime(provider, executor, max_steps=3)
+    ctx = _make_context()
+
+    result = runtime.run("Overflow test", ctx)
+
+    assert result.status == "completed"
+    assert result.final_answer == "Overflow handled."
+    assert ctx.tool_results[0]["result"] == {
+        "success": False,
+        "output": None,
+        "error": "non_finite_result",
+    }
+    assert "non_finite_result" in provider.calls[1][-1]["content"]

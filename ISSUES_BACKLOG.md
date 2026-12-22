@@ -237,12 +237,12 @@ The core of the project: a hand-written ReAct loop that runs at most `MAX_STEPS`
 All five tables from the blueprint schema (`documents`, `benchmark_items`, `runs`, `spans`, `evaluations`) must be defined as SQLAlchemy ORM models. Alembic manages schema migrations — no manual `CREATE TABLE` statements in application code.
 
 **Acceptance Criteria:**
-- [ ] All five ORM models defined in `backend/db/models.py`
-- [ ] `alembic upgrade head` creates all tables + indexes cleanly on a fresh DB
-- [ ] `alembic downgrade -1` reverts without error
-- [ ] UUID primary keys use `gen_random_uuid()` server-side default (PostgreSQL 13+ built-in)
-- [ ] pgvector `VECTOR(384)` column on `Document` model is correctly mapped via the `pgvector` SQLAlchemy type
-- [ ] `pytest backend/tests/integration/test_models.py` passes (create + query round-trip for each model)
+- [x] All five ORM models defined in `backend/db/models.py`
+- [x] `alembic upgrade head` creates all tables + indexes cleanly on a fresh DB
+- [x] `alembic downgrade -1` reverts without error
+- [x] UUID primary keys use `gen_random_uuid()` server-side default (PostgreSQL 13+ built-in)
+- [x] pgvector `VECTOR(384)` column on `Document` model is correctly mapped via the `pgvector` SQLAlchemy type
+- [x] `pytest backend/tests/integration/test_models.py` passes (create + query round-trip for each model)
 
 **Technical Specs:**
 - `backend/db/models.py`: `Document`, `BenchmarkItem`, `Run`, `Span`, `Evaluation`
@@ -262,12 +262,12 @@ All five tables from the blueprint schema (`documents`, `benchmark_items`, `runs
 `TraceCollector` is the single interface between the agent runtime and the database for trace data. It buffers span events in memory during a run and writes them all in one transaction when the run closes. This avoids per-step DB round-trips. It must ensure that even a crashed run has its `status=error` persisted via a `try/finally` pattern.
 
 **Acceptance Criteria:**
-- [ ] `TraceCollector.start_run(...)` creates a `Run` row with `status=running`
-- [ ] `TraceCollector.add_span(...)` buffers span in memory (no DB write yet)
-- [ ] `TraceCollector.close(status)` writes all buffered spans + updates `Run.status` in one transaction
-- [ ] If `close()` is never called (crash), a `try/finally` in the caller sets `status=error`
-- [ ] No raw provider SDK objects appear in `attributes` — only JSON-serializable primitives
-- [ ] `pytest backend/tests/unit/test_collector.py` passes with a mock DB session
+- [x] `TraceCollector.start_run(...)` creates a `Run` row with `status=running`
+- [x] `TraceCollector.add_span(...)` buffers span in memory (no DB write yet)
+- [x] `TraceCollector.close(status)` writes all buffered spans + updates `Run.status` in one transaction
+- [x] If `close()` is never called (crash), a `try/finally` in the caller sets `status=error`
+- [x] No raw provider SDK objects appear in `attributes` — only JSON-serializable primitives
+- [x] `pytest backend/tests/unit/test_collector.py` passes with a mock DB session
 
 **Technical Specs:**
 - `backend/tracing/collector.py`
@@ -284,11 +284,11 @@ All five tables from the blueprint schema (`documents`, `benchmark_items`, `runs
 Three REST endpoints expose run creation and trace retrieval. `POST /runs` triggers an agent run asynchronously and returns immediately with the `run_id`. `GET /runs/{id}` returns the full run + span tree.
 
 **Acceptance Criteria:**
-- [ ] `POST /runs` returns `{"run_id": "...", "status": "running"}` immediately (run executes in background)
-- [ ] `GET /runs` returns a paginated list of runs with filters: `condition` (normal/tool_failure/retrieval_failure), `status`
-- [ ] `GET /runs/{id}` returns the full run with its spans sorted by `started_at`
-- [ ] `GET /runs/{id}` on a non-existent ID returns `404 {"detail": "run not found"}`
-- [ ] `pytest backend/tests/integration/test_runs_api.py` passes
+- [x] `POST /runs` returns `{"run_id": "...", "status": "running"}` immediately (run executes in background)
+- [x] `GET /runs` returns a paginated list of runs with filters: `condition` (normal/tool_failure/retrieval_failure), `status`
+- [x] `GET /runs/{id}` returns the full run with its spans sorted by `started_at`
+- [x] `GET /runs/{id}` on a non-existent ID returns `404 {"detail": "run not found"}`
+- [x] `pytest backend/tests/integration/test_runs_api.py` passes
 
 **Technical Specs:**
 - `backend/api/routers/runs.py`

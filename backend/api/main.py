@@ -6,6 +6,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
+from api.routers.runs import reconcile_stale_runs, reset_reconciliation_state
+from api.routers.runs import router as runs_router
 from db.config import get_settings
 from db.session import check_db_connection, dispose_engine
 
@@ -19,6 +21,13 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         logger.info("AgentGuard API starting (ollama_model=%s)", settings.ollama_model)
+        reset_reconciliation_state()
+        try:
+            recovered = await reconcile_stale_runs()
+            if recovered:
+                logger.warning("Reconciled %d abandoned running run(s) to error", recovered)
+        except (SQLAlchemyError, OSError) as exc:
+            logger.warning("Skipping stale run reconciliation on startup (will retry): %s", exc)
         yield
         await dispose_engine()
         logger.info("AgentGuard API stopped")
@@ -55,5 +64,7 @@ def create_app() -> FastAPI:
                 "ollama_model": settings.ollama_model,
             },
         )
+
+    app.include_router(runs_router, prefix="/runs", tags=["runs"])
 
     return app
