@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
+from api.routers.runs import router as runs_router
 from db.config import get_settings
 from db.session import check_db_connection, dispose_engine
 
@@ -55,5 +56,7 @@ def create_app() -> FastAPI:
                 "ollama_model": settings.ollama_model,
             },
         )
+
+    app.include_router(runs_router, prefix="/runs", tags=["runs"])
 
     return app

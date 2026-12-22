@@ -90,7 +90,13 @@ class TraceCollector:
         )
         self._session.add(run)
         await self._session.commit()
+        self.attach_run(run)
+        return run
 
+    def attach_run(self, run: Run) -> Span:
+        """Bind an existing running Run to a fresh collector/session (e.g. background task)."""
+        if self._run is not None:
+            raise RuntimeError("TraceCollector run has already started")
         self._run = run
         self._root_span = Span(
             id=uuid.uuid4(),
@@ -98,11 +104,11 @@ class TraceCollector:
             parent_span_id=None,
             span_type="agent_run",
             name="agent_run",
-            started_at=now,
+            started_at=run.started_at,
             attributes={},
         )
         self._spans = [self._root_span]
-        return run
+        return self._root_span
 
     def add_span(
         self,
