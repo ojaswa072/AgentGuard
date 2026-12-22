@@ -183,3 +183,45 @@
 - Zero overlap with earlier-phase files or `e4c5ea3`.
 
 **Commit:** `c8bf43c` — `phase-1: add AgentContext per-run state dataclass — closes #7`
+
+## [2026-12-22 12:30] phase-1: three agent tools — Calculator, Lookup, Search stub (backlog #7 / GitHub #8)
+
+**What changed:**
+- Added `backend/agent/tools/base.py` (`ToolError` and `Tool` protocol: `name`, `description`, `run(**kwargs) -> Any`).
+- Added `backend/agent/tools/calculator.py` (`CalculatorTool` using `ast.parse(mode="eval")` + `ast.NodeVisitor`, supporting `+`, `-`, `*`, `/`, `**`, unary `-`; rejects booleans, non-numeric constants, unsafe AST nodes, `abs(exponent) > 1000`, complex roots, and maps division-by-zero including `0 ** -1` to `ToolError("division_by_zero")`).
+- Added `backend/agent/tools/lookup.py` (`LookupTool` copying mapping entries at init; returns `None` for missing keys).
+- Added `backend/agent/tools/search.py` (`SearchTool` stub returning `[]`, marked for Phase 4 Issue #17 pgvector replacement).
+- Updated `backend/agent/tools/__init__.py` exports and added `backend/tests/unit/test_tools.py` (20 test cases).
+
+**Why:**
+- Satisfies backlog Issue #7 (GitHub Issue #8) with minimal, safe tool implementations (no `eval()`/`exec()`).
+
+**Tests:**
+- Added: `backend/tests/unit/test_tools.py` (20 tests).
+- Status: all passing — `pytest tests/unit/ -v` (`45 passed in 5.34s`), `ruff check .` (`All checks passed!`).
+
+**Self-review notes:**
+- Caught and handled `0 ** -1` (`ZeroDivisionError`) and `(-2) ** 0.5` (`complex` result) in `_SafeEval.visit_BinOp`.
+- No earlier-phase files touched.
+
+**Commit:** `3b71113` — `phase-1: add Tool protocol, CalculatorTool, LookupTool, and SearchTool stub — closes #8`
+
+## [2026-12-22 12:30] phase-1: ToolExecutor and ToolResult (backlog #8 / GitHub #9)
+
+**What changed:**
+- Added `backend/agent/executor.py` (`ToolResult` TypedDict and `ToolExecutor` accepting a `dict[str, Tool]` copied at construction; returns `{"success": False, "output": None, "error": "unknown_tool"}` on missing tools, wraps exceptions into `ToolResult`, and marks the Phase 6 ADR-006 `FailureInjector` boundary).
+- Added `backend/tests/unit/test_executor.py` (4 unit tests covering valid dispatch, unknown tool, tool/kwarg/div-zero error wrapping, and registry copy isolation).
+- Updated `ISSUES_BACKLOG.md` (checked off Issues #7 and #8) and `agentcontext.md` (Section 1 + Section 5 handoff note).
+
+**Why:**
+- Satisfies ADR-006 and backlog Issue #8 (GitHub Issue #9): single tool-dispatch boundary that keeps tool failures from crashing the agent loop.
+
+**Tests:**
+- Added: `backend/tests/unit/test_executor.py` (4 tests).
+- Status: all passing — `pytest tests/unit/ -v` (`45 passed in 5.34s`), `ruff check .` (`All checks passed!`).
+
+**Self-review notes:**
+- No speculative failure-injection code added — Phase 6 wires `FailureInjector` directly at the single return boundary in `ToolExecutor.run()`.
+- Note: if merging as a single PR with squash-merge, both `closes #8` and `closes #9` should be preserved in the PR body/commit message.
+
+**Commit:** `40c856f` — `phase-1: add ToolExecutor and ToolResult — closes #9`
