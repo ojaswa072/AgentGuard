@@ -377,3 +377,31 @@
 - Earlier-phase file touched (user-approved): `backend/agent/runtime.py`.
 
 **Commit:** `df3d588` — `phase-2: add TraceCollector and wire optional tracing into AgentRuntime — closes #12`
+
+## [2026-12-22 15:40] phase-2: Runs API endpoints + async background execution (backlog #12 / GitHub #13)
+
+**What changed:**
+- Added `backend/api/schemas.py`: Pydantic v2 models `CreateRunRequest`, `CreateRunResponse`, `SpanResponse`, `RunSummaryResponse`, `RunListResponse`, and `RunDetailResponse` (plus `RunCondition` / `RunStatus` literals).
+- Added `backend/api/routers/runs.py`:
+  - `POST /runs` (`201`): verifies `benchmark_item_id` exists (`404` before creating a run), creates `Run(status="running")` via `TraceCollector(db).start_run(...)`, schedules `_execute_run` in `fastapi.BackgroundTasks` (ADR-010), and returns `{"run_id": "...", "status": "running"}` immediately.
+  - `_execute_run`: opens a fresh `AsyncSession` via `get_session_factory()` (never reuses request-scoped `Depends(get_db)`), binds the run via `TraceCollector.attach_run(run)`, builds `OllamaProvider(run_settings, json_mode=True)` (respecting optional `model_name` override), runs sync `AgentRuntime.run()` via `await asyncio.to_thread(...)` so the event loop stays responsive, closes the provider and calls `collector.close(final_status)` in `finally` (defaulting to `"error"` on unhandled exceptions).
+  - `GET /runs`: paginated (`page_size` default `20`, max `100`), optional `condition` filter using `COALESCE(failure_config->>'mode', 'normal')` (ADR-011) and optional `status` filter, deterministic ordering (`started_at DESC, id DESC`).
+  - `GET /runs/{run_id}`: returns run detail with spans ordered by `started_at ASC, id ASC`; `404 {"detail": "run not found"}` on missing UUID (`422` on malformed UUID).
+- Updated `backend/tracing/collector.py` (+9/-3 lines): extracted `attach_run(run)` from `start_run()` so background tasks bind an already-committed `Run` to a fresh collector/session without duplicating root-span setup.
+- Edited Phase 0 `backend/api/main.py` (+3 lines, user-approved): registered `runs_router` at prefix `/runs`.
+- Added `backend/tests/integration/test_runs_api.py`: 6 integration tests with mocked LLM provider and per-test engine disposal + row cleanup.
+- Updated `ISSUES_BACKLOG.md` (checked off Issue #12) and `agentcontext.md` (Section 1/5 updated; **Phase 2 & Gate 2 intentionally left unchecked/open** awaiting manual verification).
+
+**Why:**
+- Satisfies ADR-010, ADR-011, `docs/blueprint.md` §4.2, and backlog Issue #12 (GitHub #13): exposes non-blocking run creation and trace inspection over the Phase 2 tracing stack.
+
+**Tests:**
+- Added: `backend/tests/integration/test_runs_api.py` (6 tests covering missing benchmark item `404`, background execution + `asyncio.to_thread` + ordered spans + child `parent_span_id`, background crash → `status="error"` + provider `close()`, pagination + `COALESCE` condition/status filters + `page_size=101` `422`, missing UUID `404` + invalid UUID `422`, and `OllamaProvider(json_mode=True)`).
+- Status: all passing — `pytest -v` (`81 passed in 5.13s`), `ruff check .` (`All checks passed!`), live OpenAPI paths `['/health', '/runs', '/runs/{run_id}']`, live `GET /health` `200`, and `0` leaked rows in `benchmark_items`/`runs`/`spans`.
+
+**Self-review notes:**
+- `_execute_run` never holds a reference to `Depends(get_db)`; `add_span` runs pure in-memory inside the worker thread before `asyncio.to_thread()` returns, so there is zero cross-thread `AsyncSession` access.
+- `LookupTool({})` is used in `runs.py` (no hardcoded fake policy data prior to Phase 4 corpus seeding); `SearchTool` remains the Phase 1 stub until Phase 4.
+- Earlier-phase file touched (user-approved): `backend/api/main.py`; Issue #11 helper extracted: `TraceCollector.attach_run()`.
+
+**Commit:** `a4b312a` — `phase-2: add Runs API endpoints and async background execution — closes #13`

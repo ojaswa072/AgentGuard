@@ -284,11 +284,11 @@ All five tables from the blueprint schema (`documents`, `benchmark_items`, `runs
 Three REST endpoints expose run creation and trace retrieval. `POST /runs` triggers an agent run asynchronously and returns immediately with the `run_id`. `GET /runs/{id}` returns the full run + span tree.
 
 **Acceptance Criteria:**
-- [ ] `POST /runs` returns `{"run_id": "...", "status": "running"}` immediately (run executes in background)
-- [ ] `GET /runs` returns a paginated list of runs with filters: `condition` (normal/tool_failure/retrieval_failure), `status`
-- [ ] `GET /runs/{id}` returns the full run with its spans sorted by `started_at`
-- [ ] `GET /runs/{id}` on a non-existent ID returns `404 {"detail": "run not found"}`
-- [ ] `pytest backend/tests/integration/test_runs_api.py` passes
+- [x] `POST /runs` returns `{"run_id": "...", "status": "running"}` immediately (run executes in background)
+- [x] `GET /runs` returns a paginated list of runs with filters: `condition` (normal/tool_failure/retrieval_failure), `status`
+- [x] `GET /runs/{id}` returns the full run with its spans sorted by `started_at`
+- [x] `GET /runs/{id}` on a non-existent ID returns `404 {"detail": "run not found"}`
+- [x] `pytest backend/tests/integration/test_runs_api.py` passes
 
 **Technical Specs:**
 - `backend/api/routers/runs.py`

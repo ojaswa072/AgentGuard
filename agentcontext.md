@@ -9,7 +9,7 @@
 **Version:** 0.1.0 (pre-implementation)
 **Active phase:** Phase 2 — Tracing Infrastructure (Phase 1 complete)
 **Last updated:** 2026-12-22
-**Last updated by:** Phase 2 Issue #11 complete (GitHub #12) on `phase-2-tracing`
+**Last updated by:** Phase 2 Issues #10–#12 implemented on `phase-2-tracing` (awaiting Gate 2 manual verification)
 
 ### Milestone Checklist
 
@@ -130,6 +130,6 @@ Pin exact versions here as soon as they're installed in Phase 0 — an agent pic
 
 *(Fill this in at the end of every session so the next session — human or agent — can resume without re-reading the whole history.)*
 
-**Last session ended at:** Phase 2 Issues #10 and #11 complete (GitHub #11, #12) on `phase-2-tracing` (`a439456`, `875a21f`, `df3d588`). `TraceCollector` + optional `AgentRuntime` tracing wiring verified (`75/75` tests passing, `ruff check .` clean).
-**Next task to pick up:** Phase 2 Issue #12 (Runs API endpoints + router registration in `backend/api/main.py`, GitHub #13), then Gate 2 manual verification by Ojaswa.
-**Anything mid-flight / uncommitted:** `phase-2-tracing` in progress (6 linear commits planned; 4 done after Issue #11 docs commit; no merge commits). Phase 2 & Gate 2 remain unchecked/open until manual verification passes. Locked schema decisions recorded in ADR-011 (`evaluations.score` nullable; `runs.condition` derived via `COALESCE(failure_config->>'mode', 'normal')`). `agentguard_db` restarted cleanly on `agentguard_default:5432` after stopping `postgres-db`. Note: `settings.database_url` may be `str | sqlalchemy.engine.URL`. `OllamaProvider(settings, json_mode=True)` sends `format: "json"` (use for `POST /runs` and Phase 5 `GroundednessEvaluator`). Note: `AgentRuntime` emits `gen_ai.*` attributes (`gen_ai.prompt.tokens`, `gen_ai.completion.tokens`, `gen_ai.tool.name`, `gen_ai.retrieval.query`, `gen_ai.retrieval.doc_ids`, `gen_ai.retrieval.scores`) with zero raw search text in spans. Benchmark domain locked to College Policy Handbook.
+**Last session ended at:** Phase 2 Issues #10, #11, and #12 implemented on `phase-2-tracing` (`a439456`, `875a21f`, `df3d588`, `8c5bb8d`, `a4b312a`, plus Issue #12 docs commit; `81/81` tests passing, `ruff check .` clean). Phase 2 & Gate 2 remain open awaiting Ojaswa's manual verification.
+**Next task to pick up:** Run Gate 2 Manual Verification (`POST /runs`, `GET /runs/{id}` span-tree inspection, `psql` row/group counts). Once confirmed, mark Phase 2 & Gate 2 passed, open/merge the `phase-2-tracing` PR, and start Phase 3 — Deterministic Evaluators (Issues #13–#16).
+**Anything mid-flight / uncommitted:** `phase-2-tracing` has 6 linear commits (no merge commits), ready to push/PR after Gate 2 manual verification passes. Locked schema decisions in ADR-011 (`evaluations.score` nullable; `runs.condition` derived via `COALESCE(failure_config->>'mode', 'normal')`). `agentguard_db` is healthy on `agentguard_default:5432` after stopping `postgres-db`. `POST /runs` uses `OllamaProvider(settings, json_mode=True)` via `asyncio.to_thread()` inside `BackgroundTasks` with a fresh `AsyncSession` (`get_session_factory()`). Note: `settings.database_url` may be `str | sqlalchemy.engine.URL`. `AgentRuntime` emits `gen_ai.*` attributes with zero raw search text in spans. Benchmark domain locked to College Policy Handbook.
