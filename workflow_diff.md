@@ -307,3 +307,26 @@
 - Phase 1 complete and ready for PR push/merge (`phase-1-agent-runtime`, `closes #10`).
 
 **Commit:** `a3a0af8` (`json_mode` code), plus this docs closure commit on `phase-1-agent-runtime`
+
+## [2026-12-22 15:05] phase-1: address CodeRabbit PR review findings
+
+**What changed:**
+- `backend/agent/runtime.py`:
+  - Extracted `_extract_retrieval_refs()` and `_redact_for_record()`; kept raw search text in a local `prompt_history` list used solely for provider calls while `context.tool_results`, `context.messages`, and `steps` retain only `{"id", "score"}` references (no full document text).
+  - Replaced char-only trimming with conservative token-aware budgeting (`_MAX_PROMPT_TOKENS = 1024`, ~3 chars/token + 4 framing tokens/message) covering `_SYSTEM_PROMPT`, anchored `task_message` (`history[0]`), newest/recent turns, and optional `retry_hint`, truncating even an oversized single question when needed.
+  - Caught `RecursionError` alongside `(json.JSONDecodeError, ValueError)` in `_decide()` so deeply nested JSON follows the `parse_error` retry and terminal `status="error"` path.
+- `scripts/run_agent.py`: rendered step events and `final_answer` via `json.dumps(..., ensure_ascii=True)` so model-authored newlines or terminal control sequences cannot spoof CLI status lines or alter terminal state.
+- `backend/tests/unit/test_runtime.py`: updated search-retention test to verify full body reaches the model prompt while staying absent from `context.messages`, `context.tool_results`, and `steps`; added `test_runtime_handles_deeply_nested_json_as_parse_error`, `test_runtime_keeps_prompt_within_token_budget_and_preserves_task`, and `test_runtime_truncates_oversized_single_question_to_token_budget`.
+
+**Why:**
+- Fixes all 5 valid CodeRabbit findings (search content retention, 1024-token full-request budgeting, task-message anchoring during trimming, `RecursionError` handling, and CLI output escaping).
+
+**Tests:**
+- Added: 3 new unit tests in `backend/tests/unit/test_runtime.py` (+ strengthened search-retention assertions).
+- Status: all passing — `pytest tests/unit/ -v` (`57 passed in 2.89s`), `ruff check .` and `ruff check scripts/run_agent.py` (`All checks passed!`), live `scripts/run_agent.py` smoke run completed cleanly with JSON-escaped output (note: `phi4-mini` dropped parentheses in its expression argument `"15 + 5 * 3"` → `30.0`, which is model behavior rather than runtime/calculator behavior).
+
+**Self-review notes:**
+- Zero new Python dependencies added (stdlib conservative token estimator instead of `tiktoken`, respecting version pinning).
+- No earlier-phase files touched.
+
+**Commit:** included in CodeRabbit follow-up commit on `phase-1-agent-runtime`

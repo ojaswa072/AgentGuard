@@ -1,6 +1,7 @@
 """Run one question through the Phase 1 Reference Agent (no DB persistence)."""
 
 import argparse
+import json
 import sys
 import uuid
 from pathlib import Path
@@ -73,10 +74,11 @@ def main() -> int:
             provider.close()
 
     for event in result.steps:
-        print(f"[step {event['step']}] {event['type']}: {event}")
+        safe_event = json.dumps(event, ensure_ascii=True, default=str)
+        print(f"[step {event['step']}] {event['type']}: {safe_event}")
     print(f"status: {result.status}")
     print(f"steps_used: {result.context.step_index}")
-    print(f"final_answer: {result.final_answer}")
+    print(f"final_answer: {json.dumps(result.final_answer, ensure_ascii=True)}")
     return 1 if result.status == "error" else 0
 
 

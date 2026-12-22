@@ -5,7 +5,7 @@ import pytest
 
 from agent.context import AgentContext
 from agent.executor import ToolExecutor
-from agent.runtime import AgentRuntime
+from agent.runtime import AgentRuntime, _MAX_PROMPT_TOKENS, _message_tokens
 from agent.tools import CalculatorTool, LookupTool, SearchTool
 from providers.base import LLMProvider, ProviderError
 
@@ -171,6 +171,30 @@ def test_runtime_records_only_doc_ids_and_scores_for_search() -> None:
 
     assert result.status == "completed"
     assert ctx.retrieved_doc_ids == [(4, 0.91), (9, 0.0)]
+    # Full document text must reach the model prompt, never AgentContext or steps.
+    assert "very long body text" in provider.calls[1][-1]["content"]
+    assert ctx.tool_results[0]["result"] == {
+        "success": True,
+        "output": [{"id": 4, "score": 0.91}, {"id": 9, "score": 0.0}],
+        "error": None,
+    }
+    assert result.steps[0]["output"] == [{"id": 4, "score": 0.91}, {"id": 9, "score": 0.0}]
+    assert "very long body text" not in json.dumps(ctx.messages)
+    assert "very long body text" not in json.dumps(ctx.tool_results)
+    assert "very long body text" not in json.dumps(result.steps)
+
+
+def test_runtime_handles_deeply_nested_json_as_parse_error() -> None:
+    deep = "[" * 2000 + "]" * 2000
+    provider = _StubProvider([deep, deep, deep])
+    runtime = AgentRuntime(provider, _make_executor(), max_steps=3)
+    ctx = _make_context()
+
+    result = runtime.run("Nested JSON", ctx)
+
+    assert result.status == "error"
+    assert ctx.state == "error"
+    assert [s["type"] for s in result.steps] == ["parse_error", "parse_error", "parse_error"]
 
 
 def test_runtime_rejects_non_positive_max_steps() -> None:
@@ -178,10 +202,11 @@ def test_runtime_rejects_non_positive_max_steps() -> None:
         AgentRuntime(_StubProvider([]), _make_executor(), max_steps=0)
 
 
-def test_runtime_keeps_prompt_history_bounded() -> None:
-    huge = "x" * 1000
+def test_runtime_keeps_prompt_within_token_budget_and_preserves_task() -> None:
+    huge = "x" * 5000
     provider = _StubProvider(
         [
+            "not json",
             json.dumps({"action": "tool", "tool": "lookup", "args": {"key": "refund_deadline"}}),
             json.dumps({"action": "answer", "answer": "30 September"}),
         ]
@@ -190,14 +215,34 @@ def test_runtime_keeps_prompt_history_bounded() -> None:
     ctx = _make_context()
     ctx.messages.extend(
         [
-            {"role": "user", "content": huge},
+            {"role": "user", "content": "Original policy question"},
             {"role": "assistant", "content": huge},
             {"role": "user", "content": huge},
         ]
     )
 
-    result = runtime.run("Deadline?", ctx)
+    result = runtime.run("Follow-up deadline?", ctx)
 
     assert result.status == "completed"
-    first_call_chars = sum(len(m["content"]) for m in provider.calls[0])
-    assert first_call_chars < 3200
+    for call in provider.calls:
+        total_tokens = sum(_message_tokens(m["content"]) for m in call)
+        assert total_tokens <= _MAX_PROMPT_TOKENS
+        assert call[1]["content"] == "Original policy question"
+
+
+def test_runtime_truncates_oversized_single_question_to_token_budget() -> None:
+    provider = _StubProvider(
+        [
+            "not json",
+            json.dumps({"action": "answer", "answer": "Handled."}),
+        ]
+    )
+    runtime = AgentRuntime(provider, _make_executor(), max_steps=3)
+    ctx = _make_context()
+
+    result = runtime.run("Q" * 6000, ctx)
+
+    assert result.status == "completed"
+    for call in provider.calls:
+        total_tokens = sum(_message_tokens(m["content"]) for m in call)
+        assert total_tokens <= _MAX_PROMPT_TOKENS

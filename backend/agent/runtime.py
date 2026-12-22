@@ -11,7 +11,9 @@ from .executor import ToolExecutor, ToolResult
 logger = logging.getLogger(__name__)
 
 _MAX_PARSE_RETRIES = 2
-_MAX_MESSAGE_CHARS = 2400
+_MAX_PROMPT_TOKENS = 1024
+_MESSAGE_OVERHEAD_TOKENS = 4
+_TRUNCATION_SUFFIX = "...[truncated]"
 _SYSTEM_PROMPT = (
     "You are AgentGuard's reference assistant. Use tools when needed. "
     "Respond with one raw JSON object only (no markdown fences, no extra text):\n"
@@ -65,9 +67,10 @@ def _parse_decision(raw: str) -> dict[str, Any]:
     raise ValueError(f"invalid action: {action!r}")
 
 
-def _record_retrieval_refs(context: AgentContext, output: Any) -> None:
+def _extract_retrieval_refs(output: Any) -> list[tuple[int, float]]:
     if not isinstance(output, list):
-        return
+        return []
+    refs: list[tuple[int, float]] = []
     for item in output:
         if isinstance(item, dict) and "id" in item:
             doc_id = item["id"]
@@ -78,31 +81,97 @@ def _record_retrieval_refs(context: AgentContext, output: Any) -> None:
                 else 0.0
             )
             if isinstance(doc_id, int) and not isinstance(doc_id, bool):
-                context.retrieved_doc_ids.append((doc_id, score))
+                refs.append((doc_id, score))
+    return refs
+
+
+def _redact_for_record(tool_name: str, result: ToolResult, refs: list[tuple[int, float]]) -> ToolResult:
+    if tool_name == "search" and result["success"]:
+        return {
+            "success": True,
+            "output": [{"id": doc_id, "score": score} for doc_id, score in refs],
+            "error": None,
+        }
+    return result
 
 
 def _format_tool_message(tool_name: str, result: ToolResult) -> str:
     payload = json.dumps(result, default=str)
     if len(payload) > 800:
-        payload = f"{payload[:800]}...[truncated]"
+        payload = f"{payload[:800]}{_TRUNCATION_SUFFIX}"
     return f"Tool result ({tool_name}): {payload}"
+
+
+def _estimate_tokens(text: str) -> int:
+    """Conservative ~3 chars/token estimate safe for JSON and code without extra deps."""
+    return (len(text) + 2) // 3
+
+
+def _message_tokens(content: str) -> int:
+    return _MESSAGE_OVERHEAD_TOKENS + _estimate_tokens(content)
+
+
+def _truncate_to_tokens(text: str, max_tokens: int) -> str:
+    if max_tokens <= 0:
+        return ""
+    if _estimate_tokens(text) <= max_tokens:
+        return text
+    max_chars = max_tokens * 3
+    if max_chars <= len(_TRUNCATION_SUFFIX):
+        return text[:max_chars]
+    return f"{text[:max_chars - len(_TRUNCATION_SUFFIX)]}{_TRUNCATION_SUFFIX}"
 
 
 def _build_messages(
     history: list[dict[str, str]],
     extra_user_prompt: str | None = None,
 ) -> list[dict[str, str]]:
-    """Keep prompt history compact (safely under 1024 tokens)."""
-    selected: list[dict[str, str]] = []
-    budget = _MAX_MESSAGE_CHARS - (len(extra_user_prompt) if extra_user_prompt else 0)
-    for message in reversed(history):
-        size = len(message["content"])
-        if selected and size > budget:
-            break
-        selected.append(message)
-        budget -= size
-    selected.reverse()
-    messages = [{"role": "system", "content": _SYSTEM_PROMPT}, *selected]
+    """Bound the full request (system + task + recent turns + retry hint) to 1024 tokens."""
+    reserved = _message_tokens(_SYSTEM_PROMPT)
+    if extra_user_prompt is not None:
+        reserved += _message_tokens(extra_user_prompt)
+    remaining = max(0, _MAX_PROMPT_TOKENS - reserved)
+
+    messages: list[dict[str, str]] = [{"role": "system", "content": _SYSTEM_PROMPT}]
+    if history:
+        task = history[0]
+        tail = history[1:]
+        if not tail:
+            task_content = _truncate_to_tokens(
+                task["content"], max(0, remaining - _MESSAGE_OVERHEAD_TOKENS)
+            )
+            messages.append({"role": task["role"], "content": task_content})
+        else:
+            task_budget = min(
+                _message_tokens(task["content"]),
+                max(_MESSAGE_OVERHEAD_TOKENS + 1, remaining // 2),
+            )
+            task_content = _truncate_to_tokens(
+                task["content"], max(0, task_budget - _MESSAGE_OVERHEAD_TOKENS)
+            )
+            tail_budget = max(0, remaining - _message_tokens(task_content))
+            recent: list[dict[str, str]] = []
+            for message in reversed(tail):
+                size = _message_tokens(message["content"])
+                if size <= tail_budget:
+                    recent.append(message)
+                    tail_budget -= size
+                elif not recent and tail_budget > _MESSAGE_OVERHEAD_TOKENS:
+                    recent.append(
+                        {
+                            "role": message["role"],
+                            "content": _truncate_to_tokens(
+                                message["content"], tail_budget - _MESSAGE_OVERHEAD_TOKENS
+                            ),
+                        }
+                    )
+                    break
+                else:
+                    break
+            recent.reverse()
+            messages.append({"role": task["role"], "content": task_content})
+            messages.extend(recent)
+
     if extra_user_prompt is not None:
         messages.append({"role": "user", "content": extra_user_prompt})
     return messages
@@ -125,19 +194,24 @@ class AgentRuntime:
 
     def run(self, question: str, context: AgentContext) -> AgentRunResult:
         context.state = "running"
-        context.messages.append({"role": "user", "content": question})
+        task_message = {"role": "user", "content": question}
+        context.messages.append(task_message)
+        # Keep raw search text out of AgentContext/steps; use local prompt_history for LLM calls.
+        prompt_history: list[dict[str, str]] = list(context.messages)
         steps: list[dict[str, Any]] = []
 
         for step in range(1, self._max_steps + 1):
             context.step_index = step
-            decision, error_result = self._decide(step, context, steps)
+            decision, error_result = self._decide(step, context, prompt_history, steps)
             if error_result is not None:
                 return error_result
             assert decision is not None
 
             if decision["action"] == "answer":
                 answer = decision["answer"]
-                context.messages.append({"role": "assistant", "content": answer})
+                answer_message = {"role": "assistant", "content": answer}
+                context.messages.append(answer_message)
+                prompt_history.append(answer_message)
                 context.state = "completed"
                 steps.append({"step": step, "type": "answer", "answer": answer})
                 return AgentRunResult(
@@ -150,15 +224,29 @@ class AgentRuntime:
             tool_name = decision["tool"]
             args = decision["args"]
             result = self._tool_executor.run(tool_name, args)
+            refs: list[tuple[int, float]] = []
             if tool_name == "search" and result["success"]:
-                _record_retrieval_refs(context, result["output"])
+                refs = _extract_retrieval_refs(result["output"])
+                context.retrieved_doc_ids.extend(refs)
+            recorded_result = _redact_for_record(tool_name, result, refs)
             context.tool_results.append(
-                {"step": step, "tool": tool_name, "args": args, "result": result}
+                {
+                    "step": step,
+                    "tool": tool_name,
+                    "args": args,
+                    "result": recorded_result,
+                }
             )
+            decision_message = {"role": "assistant", "content": json.dumps(decision)}
+            context.messages.append(decision_message)
             context.messages.append(
-                {"role": "assistant", "content": json.dumps(decision)}
+                {
+                    "role": "user",
+                    "content": _format_tool_message(tool_name, recorded_result),
+                }
             )
-            context.messages.append(
+            prompt_history.append(decision_message)
+            prompt_history.append(
                 {"role": "user", "content": _format_tool_message(tool_name, result)}
             )
             steps.append(
@@ -167,9 +255,9 @@ class AgentRuntime:
                     "type": "tool_call",
                     "tool": tool_name,
                     "args": args,
-                    "success": result["success"],
-                    "output": result["output"],
-                    "error": result["error"],
+                    "success": recorded_result["success"],
+                    "output": recorded_result["output"],
+                    "error": recorded_result["error"],
                 }
             )
 
@@ -185,13 +273,14 @@ class AgentRuntime:
         self,
         step: int,
         context: AgentContext,
+        prompt_history: list[dict[str, str]],
         steps: list[dict[str, Any]],
     ) -> tuple[dict[str, Any] | None, AgentRunResult | None]:
         retry_hint: str | None = None
         for attempt in range(1, _MAX_PARSE_RETRIES + 2):
             try:
                 raw = self._provider.complete(
-                    _build_messages(context.messages, retry_hint)
+                    _build_messages(prompt_history, retry_hint)
                 )
             except ProviderError as exc:
                 logger.warning("step=%d provider_error: %s", step, exc)
@@ -206,7 +295,7 @@ class AgentRuntime:
 
             try:
                 return _parse_decision(raw), None
-            except (json.JSONDecodeError, ValueError) as exc:
+            except (json.JSONDecodeError, ValueError, RecursionError) as exc:
                 logger.warning(
                     "step=%d parse_error attempt=%d: %s", step, attempt, exc
                 )
