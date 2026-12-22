@@ -31,6 +31,7 @@ services:
       # Container-side endpoint; kept separate from host-side OLLAMA_BASE_URL (localhost) in .env
       OLLAMA_BASE_URL: ${OLLAMA_CONTAINER_BASE_URL:-http://host.docker.internal:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-phi4-mini}
+      OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-30}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-sentence-transformers/all-MiniLM-L6-v2}
       EMBEDDING_DIM: ${EMBEDDING_DIM:-384}
       AGENT_MAX_STEPS: ${AGENT_MAX_STEPS:-6}
