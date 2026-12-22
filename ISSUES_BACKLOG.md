@@ -262,12 +262,12 @@ All five tables from the blueprint schema (`documents`, `benchmark_items`, `runs
 `TraceCollector` is the single interface between the agent runtime and the database for trace data. It buffers span events in memory during a run and writes them all in one transaction when the run closes. This avoids per-step DB round-trips. It must ensure that even a crashed run has its `status=error` persisted via a `try/finally` pattern.
 
 **Acceptance Criteria:**
-- [ ] `TraceCollector.start_run(...)` creates a `Run` row with `status=running`
-- [ ] `TraceCollector.add_span(...)` buffers span in memory (no DB write yet)
-- [ ] `TraceCollector.close(status)` writes all buffered spans + updates `Run.status` in one transaction
-- [ ] If `close()` is never called (crash), a `try/finally` in the caller sets `status=error`
-- [ ] No raw provider SDK objects appear in `attributes` — only JSON-serializable primitives
-- [ ] `pytest backend/tests/unit/test_collector.py` passes with a mock DB session
+- [x] `TraceCollector.start_run(...)` creates a `Run` row with `status=running`
+- [x] `TraceCollector.add_span(...)` buffers span in memory (no DB write yet)
+- [x] `TraceCollector.close(status)` writes all buffered spans + updates `Run.status` in one transaction
+- [x] If `close()` is never called (crash), a `try/finally` in the caller sets `status=error`
+- [x] No raw provider SDK objects appear in `attributes` — only JSON-serializable primitives
+- [x] `pytest backend/tests/unit/test_collector.py` passes with a mock DB session
 
 **Technical Specs:**
 - `backend/tracing/collector.py`

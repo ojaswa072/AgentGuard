@@ -354,3 +354,26 @@
 - No earlier-phase files touched. `agentcontext.md` updated as noted above (ADR-011 + Section 1/5).
 
 **Commit:** `a439456` — `phase-2: add ORM models and initial Alembic migration — closes #11`
+
+## [2026-12-22 15:36] phase-2: TraceCollector + AgentRuntime tracing wiring (backlog #11 / GitHub #12)
+
+**What changed:**
+- Added `backend/tracing/collector.py` and exported `TraceCollector` in `backend/tracing/__init__.py`: `start_run()` commits a `Run` row with `status="running"` (client-assigned `uuid4` + UTC `started_at`) and buffers the root `agent_run` span; `add_span()` buffers child spans (`llm_call`, `retrieval`, `tool_call` only) with `parent_span_id` locked structurally to `agent_run` (one level of nesting); `set_root_attributes()` attaches validated metadata (e.g., `final_answer`); `close(status)` writes all buffered spans + updates `Run.status`, `Run.ended_at`, and `agent_run.ended_at` in one transaction with rollback on commit error and idempotent repeat calls.
+- Enforced strict JSONB-safe attribute validation/copying (`_validate_json_value`): allows only `None`, `bool`, `int`, finite `float`, `str`, `list`, and `dict[str, ...]` — rejects SDK/ORM/arbitrary objects, `NaN`/`Inf`, and non-string keys with `TypeError`.
+- Edited Phase 1 `backend/agent/runtime.py` (+91/-5 lines, user-approved): added optional `collector: TraceCollector | None = None` (`TYPE_CHECKING` import only — no runtime SQLAlchemy dependency), reusing existing `_message_tokens()` and `_estimate_tokens()` for `gen_ai.prompt.tokens` and `gen_ai.completion.tokens`. Emits `llm_call` spans (including `parse_error`, `ProviderError`, and re-raised unexpected exceptions), `retrieval` spans (`gen_ai.retrieval.query`, `gen_ai.retrieval.doc_ids`, `gen_ai.retrieval.scores` — zero raw search text), and `tool_call` spans (`gen_ai.tool.name`, `arguments`, `success`, `output`, `error`).
+- Added `backend/tests/unit/test_collector.py` (12 test cases using mock `AsyncSession`).
+- Updated `ISSUES_BACKLOG.md` (checked off Issue #11) and `agentcontext.md` (Section 1 byline + Section 5 handoff note; Phase 2 & Gate 2 remain unchecked/open).
+
+**Why:**
+- Satisfies ADR-002, ADR-009, and backlog Issue #11 (GitHub #12): captures structured single-level execution traces in memory without per-step DB round-trips, persisting `status="error"` safely via `try/finally` on crashes.
+
+**Tests:**
+- Added: `backend/tests/unit/test_collector.py` (12 tests covering start/buffer/single-flush, crash `try/finally` → `status="error"`, idempotency & lifecycle validation, non-JSON/non-finite rejection, mutable dict copy isolation, commit rollback, `gen_ai.*` attributes + `parse_error` + search redaction, and `ProviderError` span).
+- Status: all passing — `pytest -v` (`75 passed in 4.23s`), `ruff check .` (`All checks passed!`).
+
+**Self-review notes:**
+- Line-by-line review of `runtime.py` consolidated the 4 duplicated `llm_call` span attribute dicts into a single `llm_attrs` dict (trimmed 31 lines) and skipped token counting when `self._collector is None`.
+- Existing Phase 1 unit tests passed unchanged with `collector=None` default.
+- Earlier-phase file touched (user-approved): `backend/agent/runtime.py`.
+
+**Commit:** `df3d588` — `phase-2: add TraceCollector and wire optional tracing into AgentRuntime — closes #12`
