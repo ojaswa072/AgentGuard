@@ -1,12 +1,16 @@
 import json
 import logging
 from dataclasses import dataclass
-from typing import Any
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 
 from providers.base import LLMProvider, ProviderError
 
 from .context import AgentContext, AgentState
 from .executor import ToolExecutor, ToolResult
+
+if TYPE_CHECKING:
+    from tracing.collector import TraceCollector
 
 logger = logging.getLogger(__name__)
 
@@ -185,12 +189,31 @@ class AgentRuntime:
         provider: LLMProvider,
         tool_executor: ToolExecutor,
         max_steps: int = 6,
+        collector: "TraceCollector | None" = None,
     ) -> None:
         if max_steps < 1:
             raise ValueError("max_steps must be >= 1")
         self._provider = provider
         self._tool_executor = tool_executor
         self._max_steps = max_steps
+        self._collector = collector
+
+    def _emit_span(
+        self,
+        span_type: Any,
+        name: str,
+        started_at: datetime,
+        ended_at: datetime,
+        attributes: dict[str, Any],
+    ) -> None:
+        if self._collector is not None:
+            self._collector.add_span(
+                span_type,
+                name,
+                started_at=started_at,
+                ended_at=ended_at,
+                attributes=attributes,
+            )
 
     def run(self, question: str, context: AgentContext) -> AgentRunResult:
         context.state = "running"
@@ -214,6 +237,8 @@ class AgentRuntime:
                 prompt_history.append(answer_message)
                 context.state = "completed"
                 steps.append({"step": step, "type": "answer", "answer": answer})
+                if self._collector is not None:
+                    self._collector.set_root_attributes({"final_answer": answer})
                 return AgentRunResult(
                     status="completed",
                     final_answer=answer,
@@ -223,12 +248,46 @@ class AgentRuntime:
 
             tool_name = decision["tool"]
             args = decision["args"]
+            tool_started = datetime.now(UTC)
             result = self._tool_executor.run(tool_name, args)
+            tool_ended = datetime.now(UTC)
             refs: list[tuple[int, float]] = []
             if tool_name == "search" and result["success"]:
                 refs = _extract_retrieval_refs(result["output"])
                 context.retrieved_doc_ids.extend(refs)
             recorded_result = _redact_for_record(tool_name, result, refs)
+            if tool_name == "search":
+                raw_query = args.get("query")
+                self._emit_span(
+                    "retrieval",
+                    "search",
+                    tool_started,
+                    tool_ended,
+                    {
+                        "step": step,
+                        "gen_ai.tool.name": tool_name,
+                        "gen_ai.retrieval.query": raw_query if isinstance(raw_query, str) else "",
+                        "gen_ai.retrieval.doc_ids": [doc_id for doc_id, _ in refs],
+                        "gen_ai.retrieval.scores": [score for _, score in refs],
+                        "success": recorded_result["success"],
+                        "error": recorded_result["error"],
+                    },
+                )
+            else:
+                self._emit_span(
+                    "tool_call",
+                    tool_name,
+                    tool_started,
+                    tool_ended,
+                    {
+                        "step": step,
+                        "gen_ai.tool.name": tool_name,
+                        "arguments": args,
+                        "success": recorded_result["success"],
+                        "output": recorded_result["output"],
+                        "error": recorded_result["error"],
+                    },
+                )
             context.tool_results.append(
                 {
                     "step": step,
@@ -278,11 +337,25 @@ class AgentRuntime:
     ) -> tuple[dict[str, Any] | None, AgentRunResult | None]:
         retry_hint: str | None = None
         for attempt in range(1, _MAX_PARSE_RETRIES + 2):
+            messages = _build_messages(prompt_history, retry_hint)
+            prompt_tokens = (
+                sum(_message_tokens(message["content"]) for message in messages)
+                if self._collector is not None
+                else 0
+            )
+            llm_started = datetime.now(UTC)
+            llm_attrs: dict[str, Any] = {
+                "step": step,
+                "attempt": attempt,
+                "gen_ai.prompt.tokens": prompt_tokens,
+                "gen_ai.completion.tokens": 0,
+            }
             try:
-                raw = self._provider.complete(
-                    _build_messages(prompt_history, retry_hint)
-                )
+                raw = self._provider.complete(messages)
             except ProviderError as exc:
+                self._emit_span(
+                    "llm_call", "llm_call", llm_started, datetime.now(UTC), {**llm_attrs, "error": str(exc)}
+                )
                 logger.warning("step=%d provider_error: %s", step, exc)
                 context.state = "error"
                 steps.append({"step": step, "type": "error", "error": str(exc)})
@@ -292,10 +365,20 @@ class AgentRuntime:
                     context=context,
                     steps=steps,
                 )
+            except Exception as exc:
+                self._emit_span(
+                    "llm_call", "llm_call", llm_started, datetime.now(UTC), {**llm_attrs, "error": str(exc)}
+                )
+                raise
+            llm_ended = datetime.now(UTC)
+            llm_attrs["gen_ai.completion.tokens"] = _estimate_tokens(raw)
 
             try:
-                return _parse_decision(raw), None
+                decision = _parse_decision(raw)
             except (json.JSONDecodeError, ValueError, RecursionError) as exc:
+                self._emit_span(
+                    "llm_call", "llm_call", llm_started, llm_ended, {**llm_attrs, "parse_error": str(exc)}
+                )
                 logger.warning(
                     "step=%d parse_error attempt=%d: %s", step, attempt, exc
                 )
@@ -308,6 +391,9 @@ class AgentRuntime:
                     }
                 )
                 retry_hint = _RETRY_PROMPT
+            else:
+                self._emit_span("llm_call", "llm_call", llm_started, llm_ended, llm_attrs)
+                return decision, None
 
         context.state = "error"
         return None, AgentRunResult(
