@@ -6,20 +6,28 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete
+from sqlalchemy import pool, text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 import api.routers.runs as runs_module
+import db.session as session_module
 from api.main import create_app
 from db.config import get_settings
-from db.models import BenchmarkItem, Run
-from db.session import dispose_engine, get_session_factory
+from db.models import Base, BenchmarkItem, Run
 from providers.base import LLMProvider
 from providers.ollama import OllamaProvider
+from tracing.collector import TraceCollector
 
 
 class _StubProvider(LLMProvider):
-    def __init__(self, responses: list[str | Exception]) -> None:
+    def __init__(
+        self,
+        responses: list[str | Exception],
+        *,
+        fail_close: bool = False,
+    ) -> None:
         self._responses = list(responses)
+        self._fail_close = fail_close
         self.closed = False
 
     def complete(self, messages: list[dict[str, str]]) -> str:
@@ -30,31 +38,56 @@ class _StubProvider(LLMProvider):
 
     def close(self) -> None:
         self.closed = True
+        if self._fail_close:
+            raise RuntimeError("provider close boom")
 
 
 @pytest_asyncio.fixture
 async def api_env():
-    await dispose_engine()
-    app = create_app()
-    created_item_ids: list[int] = []
+    # Isolate both request-scoped and background sessions in a disposable Postgres schema.
+    schema = f"test_runs_{uuid.uuid4().hex[:12]}"
+    db_url = get_settings().database_url
+    admin_engine = create_async_engine(db_url, poolclass=pool.NullPool)
+    async with admin_engine.begin() as conn:
+        await conn.execute(text(f'CREATE SCHEMA "{schema}"'))
 
-    async with get_session_factory()() as session:
+    test_engine = create_async_engine(
+        db_url,
+        poolclass=pool.NullPool,
+        execution_options={"schema_translate_map": {None: schema}},
+    )
+    async with test_engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    prev_engine = session_module._engine
+    prev_factory = session_module._session_factory
+    test_factory = async_sessionmaker(
+        bind=test_engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+    )
+    session_module._engine = test_engine
+    session_module._session_factory = test_factory
+    runs_module._active_runs = 0
+
+    async with test_factory() as session:
         item = BenchmarkItem(question="What is 12 * 4?", category="answerable", expected_answer="48")
         session.add(item)
         await session.commit()
-        created_item_ids.append(item.id)
+        item_id = item.id
 
+    app = create_app()
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            yield client, created_item_ids[0]
+            yield client, item_id
     finally:
-        async with get_session_factory()() as session:
-            await session.execute(delete(Run).where(Run.benchmark_item_id.in_(created_item_ids)))
-            await session.execute(
-                delete(BenchmarkItem).where(BenchmarkItem.id.in_(created_item_ids))
-            )
-            await session.commit()
-        await dispose_engine()
+        runs_module._active_runs = 0
+        session_module._engine = prev_engine
+        session_module._session_factory = prev_factory
+        await test_engine.dispose()
+        async with admin_engine.begin() as conn:
+            await conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+        await admin_engine.dispose()
 
 
 @pytest.mark.asyncio
@@ -63,6 +96,23 @@ async def test_post_runs_missing_benchmark_item_returns_404(api_env) -> None:
     response = await client.post("/runs", json={"benchmark_item_id": 999999999})
     assert response.status_code == 404
     assert response.json() == {"detail": "benchmark item not found"}
+    assert runs_module._active_runs == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"benchmark_item_id": 2_147_483_648},
+        {"benchmark_item_id": -2_147_483_649},
+        {"benchmark_item_id": 1, "trial_index": 2_147_483_648},
+        {"benchmark_item_id": 1, "trial_index": -1},
+    ],
+)
+async def test_post_runs_rejects_out_of_range_integers(api_env, payload: dict) -> None:
+    client, _ = api_env
+    response = await client.post("/runs", json=payload)
+    assert response.status_code == 422
 
 
 @pytest.mark.asyncio
@@ -79,18 +129,27 @@ async def test_post_runs_executes_in_background_and_get_run_returns_ordered_span
     )
     seen_models: list[str] = []
     to_thread_calls = 0
+    in_tx_during_inference: list[bool] = []
     real_to_thread = asyncio.to_thread
+    real_attach_run = TraceCollector.attach_run
+    captured_sessions: list[AsyncSession] = []
 
     def _fake_builder(settings):
         seen_models.append(settings.ollama_model)
         return provider
 
+    def _spy_attach_run(self, run):
+        captured_sessions.append(self._session)
+        return real_attach_run(self, run)
+
     async def _spy_to_thread(func, /, *args, **kwargs):
         nonlocal to_thread_calls
         to_thread_calls += 1
+        in_tx_during_inference.append(captured_sessions[-1].in_transaction())
         return await real_to_thread(func, *args, **kwargs)
 
     monkeypatch.setattr(runs_module, "_build_provider", _fake_builder)
+    monkeypatch.setattr(TraceCollector, "attach_run", _spy_attach_run)
     monkeypatch.setattr(runs_module.asyncio, "to_thread", _spy_to_thread)
 
     post_resp = await client.post(
@@ -104,6 +163,7 @@ async def test_post_runs_executes_in_background_and_get_run_returns_ordered_span
     assert uuid.UUID(run_id)
     assert seen_models == ["phi4-mini"]
     assert to_thread_calls == 1
+    assert in_tx_during_inference == [False]
     assert provider.closed is True
 
     detail_resp = await client.get(f"/runs/{run_id}")
@@ -128,12 +188,12 @@ async def test_post_runs_executes_in_background_and_get_run_returns_ordered_span
 
 
 @pytest.mark.asyncio
-async def test_post_runs_background_crash_persists_error_and_closes_provider(
+async def test_post_runs_background_crash_and_provider_close_error_still_persist_error(
     api_env,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client, item_id = api_env
-    provider = _StubProvider([RuntimeError("simulated provider crash")])
+    provider = _StubProvider([RuntimeError("simulated provider crash")], fail_close=True)
     monkeypatch.setattr(runs_module, "_build_provider", lambda _: provider)
 
     post_resp = await client.post("/runs", json={"benchmark_item_id": item_id})
@@ -152,10 +212,76 @@ async def test_post_runs_background_crash_persists_error_and_closes_provider(
 
 
 @pytest.mark.asyncio
+async def test_post_runs_fallback_marks_error_when_collector_close_fails(
+    api_env,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, item_id = api_env
+    provider = _StubProvider([json.dumps({"action": "answer", "answer": "48"})])
+
+    async def _boom_close(self, status):
+        raise RuntimeError("collector flush boom")
+
+    monkeypatch.setattr(runs_module, "_build_provider", lambda _: provider)
+    monkeypatch.setattr(TraceCollector, "close", _boom_close)
+
+    post_resp = await client.post("/runs", json={"benchmark_item_id": item_id})
+    assert post_resp.status_code == 201
+    run_id = post_resp.json()["run_id"]
+    assert provider.closed is True
+
+    detail_resp = await client.get(f"/runs/{run_id}")
+    assert detail_resp.status_code == 200
+    assert detail_resp.json()["status"] == "error"
+    assert detail_resp.json()["ended_at"] is not None
+
+
+@pytest.mark.asyncio
+async def test_post_runs_rejects_concurrent_submission_with_429(api_env) -> None:
+    client, item_id = api_env
+    runs_module._active_runs = runs_module._MAX_CONCURRENT_RUNS
+    response = await client.post("/runs", json={"benchmark_item_id": item_id})
+    assert response.status_code == 429
+    assert response.json() == {"detail": "another run is already in progress"}
+
+
+@pytest.mark.asyncio
+async def test_reconcile_stale_runs_marks_only_running_rows_error(api_env) -> None:
+    _, item_id = api_env
+    async with session_module.get_session_factory()() as session:
+        stale = Run(
+            benchmark_item_id=item_id,
+            provider="ollama",
+            model_name="phi4-mini",
+            status="running",
+        )
+        done = Run(
+            benchmark_item_id=item_id,
+            provider="ollama",
+            model_name="phi4-mini",
+            status="completed",
+            ended_at=datetime.now(UTC),
+        )
+        session.add_all([stale, done])
+        await session.commit()
+        stale_id, done_id = stale.id, done.id
+
+    recovered = await runs_module.reconcile_stale_runs()
+    assert recovered == 1
+
+    async with session_module.get_session_factory()() as session:
+        refreshed_stale = await session.get(Run, stale_id)
+        refreshed_done = await session.get(Run, done_id)
+        assert refreshed_stale is not None and refreshed_stale.status == "error"
+        assert refreshed_stale.ended_at is not None
+        assert refreshed_done is not None and refreshed_done.status == "completed"
+
+
+@pytest.mark.asyncio
 async def test_get_runs_pagination_and_condition_status_filters(api_env) -> None:
     client, item_id = api_env
     base = datetime.now(UTC)
-    async with get_session_factory()() as session:
+    async with session_module.get_session_factory()() as session:
         session.add_all(
             [
                 Run(

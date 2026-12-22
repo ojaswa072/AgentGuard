@@ -114,10 +114,10 @@ class Run(Base):
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     benchmark_item: Mapped[BenchmarkItem] = relationship(back_populates="runs")
-    spans: Mapped[list["Span"]] = relationship(back_populates="run", passive_deletes=True)
+    spans: Mapped[list["Span"]] = relationship(back_populates="run", passive_deletes="all")
     evaluations: Mapped[list["Evaluation"]] = relationship(
         back_populates="run",
-        passive_deletes=True,
+        passive_deletes="all",
     )
 
 

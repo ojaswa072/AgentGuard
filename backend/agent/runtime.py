@@ -1,5 +1,6 @@
 import json
 import logging
+import math
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -81,12 +82,24 @@ def _extract_retrieval_refs(output: Any) -> list[tuple[int, float]]:
             raw_score = item.get("score", 0.0)
             score = (
                 float(raw_score)
-                if isinstance(raw_score, (int, float)) and not isinstance(raw_score, bool)
+                if isinstance(raw_score, (int, float))
+                and not isinstance(raw_score, bool)
+                and math.isfinite(float(raw_score))
                 else 0.0
             )
             if isinstance(doc_id, int) and not isinstance(doc_id, bool):
                 refs.append((doc_id, score))
     return refs
+
+
+def _has_non_finite_float(value: Any) -> bool:
+    if isinstance(value, float):
+        return not math.isfinite(value)
+    if isinstance(value, (list, tuple)):
+        return any(_has_non_finite_float(item) for item in value)
+    if isinstance(value, dict):
+        return any(_has_non_finite_float(item) for item in value.values())
+    return False
 
 
 def _redact_for_record(tool_name: str, result: ToolResult, refs: list[tuple[int, float]]) -> ToolResult:
@@ -251,6 +264,8 @@ class AgentRuntime:
             tool_started = datetime.now(UTC)
             result = self._tool_executor.run(tool_name, args)
             tool_ended = datetime.now(UTC)
+            if tool_name != "search" and result["success"] and _has_non_finite_float(result["output"]):
+                result = {"success": False, "output": None, "error": "non_finite_result"}
             refs: list[tuple[int, float]] = []
             if tool_name == "search" and result["success"]:
                 refs = _extract_retrieval_refs(result["output"])

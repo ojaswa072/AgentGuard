@@ -1,10 +1,11 @@
 import asyncio
 import logging
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.context import AgentContext
@@ -30,6 +31,22 @@ from tracing.collector import TerminalRunStatus, TraceCollector
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+# Single local Ollama GPU (4 GB VRAM): cap in-process concurrent runs to prevent pile-ups.
+_MAX_CONCURRENT_RUNS = 1
+_active_runs = 0
+
+
+async def reconcile_stale_runs() -> int:
+    """Mark any runs left in 'running' status from a prior process lifetime as 'error'."""
+    async with get_session_factory()() as session:
+        result = await session.execute(
+            update(Run)
+            .where(Run.status == "running", Run.ended_at.is_(None))
+            .values(status="error", ended_at=datetime.now(UTC))
+        )
+        await session.commit()
+        return int(result.rowcount or 0)
 
 
 def _condition_expr():
@@ -76,49 +93,74 @@ async def _execute_run(
     failure_config: dict[str, Any] | None,
     settings: Settings,
 ) -> None:
+    global _active_runs
     # Open a fresh DB session inside the background task; never reuse request-scoped get_db().
-    async with get_session_factory()() as session:
-        run = await session.get(Run, run_id)
-        if run is None:
-            logger.warning("Background run %s not found before execution", run_id)
-            return
+    try:
+        async with get_session_factory()() as session:
+            run = await session.get(Run, run_id)
+            if run is None:
+                logger.warning("Background run %s not found before execution", run_id)
+                return
 
-        collector = TraceCollector(session)
-        collector.attach_run(run)
-        provider: LLMProvider | None = None
-        final_status: TerminalRunStatus = "error"
-        run_settings = settings.model_copy(update={"ollama_model": model_name})
+            collector = TraceCollector(session)
+            collector.attach_run(run)
+            # End the read transaction opened by session.get() before slow off-thread inference;
+            # expire_on_commit=False keeps loaded fields intact while avoiding idle-in-tx locks.
+            await session.commit()
 
-        try:
-            provider = _build_provider(run_settings)
-            runtime = AgentRuntime(
-                provider=provider,
-                tool_executor=_build_executor(),
-                max_steps=run_settings.agent_max_steps,
-                collector=collector,
-            )
-            context = AgentContext(
-                run_id=str(run_id),
-                benchmark_item_id=benchmark_item_id,
-                provider=provider_name,
-                model_name=model_name,
-                failure_config=failure_config,
-            )
-            # AgentRuntime and OllamaProvider are synchronous; offload to keep event loop responsive.
-            result = await asyncio.to_thread(runtime.run, question, context)
-            final_status = result.status if result.status != "running" else "error"
-        except Exception:
-            logger.exception("Background execution failed for run %s", run_id)
-            final_status = "error"
-        finally:
-            if provider is not None:
-                close = getattr(provider, "close", None)
-                if callable(close):
-                    close()
+            provider: LLMProvider | None = None
+            final_status: TerminalRunStatus = "error"
+            run_settings = settings.model_copy(update={"ollama_model": model_name})
+
             try:
-                await collector.close(final_status)
-            except Exception:
-                logger.exception("Failed to close TraceCollector for run %s", run_id)
+                try:
+                    provider = _build_provider(run_settings)
+                    runtime = AgentRuntime(
+                        provider=provider,
+                        tool_executor=_build_executor(),
+                        max_steps=run_settings.agent_max_steps,
+                        collector=collector,
+                    )
+                    context = AgentContext(
+                        run_id=str(run_id),
+                        benchmark_item_id=benchmark_item_id,
+                        provider=provider_name,
+                        model_name=model_name,
+                        failure_config=failure_config,
+                    )
+                    # AgentRuntime and OllamaProvider are synchronous; offload to keep event loop responsive.
+                    result = await asyncio.to_thread(runtime.run, question, context)
+                    final_status = result.status if result.status != "running" else "error"
+                except Exception:
+                    logger.exception("Background execution failed for run %s", run_id)
+                    final_status = "error"
+                finally:
+                    if provider is not None:
+                        close = getattr(provider, "close", None)
+                        if callable(close):
+                            try:
+                                close()
+                            except Exception:
+                                logger.exception("Failed to close provider for run %s", run_id)
+            finally:
+                try:
+                    await collector.close(final_status)
+                except Exception:
+                    logger.exception(
+                        "Failed to close TraceCollector for run %s; forcing status=error",
+                        run_id,
+                    )
+                    try:
+                        await session.execute(
+                            update(Run)
+                            .where(Run.id == run_id, Run.status == "running")
+                            .values(status="error", ended_at=datetime.now(UTC))
+                        )
+                        await session.commit()
+                    except Exception:
+                        logger.exception("Failed fallback error update for run %s", run_id)
+    finally:
+        _active_runs = max(0, _active_runs - 1)
 
 
 @router.post("", response_model=CreateRunResponse, status_code=status.HTTP_201_CREATED)
@@ -128,30 +170,47 @@ async def create_run(
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> CreateRunResponse:
-    item = await db.get(BenchmarkItem, payload.benchmark_item_id)
-    if item is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="benchmark item not found")
+    global _active_runs
+    # Reserve admission synchronously before any await so concurrent requests cannot race.
+    if _active_runs >= _MAX_CONCURRENT_RUNS:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="another run is already in progress",
+        )
+    _active_runs += 1
+    scheduled = False
+    try:
+        item = await db.get(BenchmarkItem, payload.benchmark_item_id)
+        if item is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="benchmark item not found",
+            )
 
-    model_name = payload.model_name or settings.ollama_model
-    collector = TraceCollector(db)
-    run = await collector.start_run(
-        benchmark_item_id=item.id,
-        provider=payload.provider,
-        model_name=model_name,
-        trial_index=payload.trial_index,
-        failure_config=payload.failure_config,
-    )
-    background_tasks.add_task(
-        _execute_run,
-        run_id=run.id,
-        benchmark_item_id=item.id,
-        question=item.question,
-        provider_name=payload.provider,
-        model_name=model_name,
-        failure_config=run.failure_config,
-        settings=settings,
-    )
-    return CreateRunResponse(run_id=run.id, status="running")
+        model_name = payload.model_name or settings.ollama_model
+        collector = TraceCollector(db)
+        run = await collector.start_run(
+            benchmark_item_id=item.id,
+            provider=payload.provider,
+            model_name=model_name,
+            trial_index=payload.trial_index,
+            failure_config=payload.failure_config,
+        )
+        background_tasks.add_task(
+            _execute_run,
+            run_id=run.id,
+            benchmark_item_id=item.id,
+            question=item.question,
+            provider_name=payload.provider,
+            model_name=model_name,
+            failure_config=run.failure_config,
+            settings=settings,
+        )
+        scheduled = True
+        return CreateRunResponse(run_id=run.id, status="running")
+    finally:
+        if not scheduled:
+            _active_runs = max(0, _active_runs - 1)
 
 
 @router.get("", response_model=RunListResponse)

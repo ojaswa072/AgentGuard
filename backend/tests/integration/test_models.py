@@ -6,6 +6,7 @@ import pytest_asyncio
 from sqlalchemy import func, pool, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.orm import selectinload
 
 from db.config import get_settings
 from db.models import EMBEDDING_DIM, BenchmarkItem, Document, Evaluation, Run, Span
@@ -229,7 +230,18 @@ async def test_delete_run_cascades_to_spans_and_evaluations(db_session: AsyncSes
     db_session.add_all([child, evaluation])
     await db_session.flush()
 
-    await db_session.delete(run)
+    # Load both collections explicitly to verify passive_deletes="all" delegates to DB cascade.
+    loaded_run = (
+        await db_session.execute(
+            select(Run)
+            .where(Run.id == run.id)
+            .options(selectinload(Run.spans), selectinload(Run.evaluations))
+        )
+    ).scalar_one()
+    assert len(loaded_run.spans) == 2
+    assert len(loaded_run.evaluations) == 1
+
+    await db_session.delete(loaded_run)
     await db_session.flush()
 
     span_count = await db_session.scalar(

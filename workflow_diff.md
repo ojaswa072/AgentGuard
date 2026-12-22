@@ -427,3 +427,34 @@
 - Phase 2 complete and ready to push/PR (`phase-2-tracing`, closes GitHub #11, #12, #13). Strictly linear history preserved (7 commits total including this Gate 2 closure commit; no merge commits).
 
 **Commit:** pending (this Gate 2 closure docs commit on `phase-2-tracing`)
+
+## [2026-12-22 16:37] phase-2: address CodeRabbit PR review findings
+
+**What changed:**
+- `backend/agent/runtime.py`: added `_has_non_finite_float()` and guarded `_extract_retrieval_refs()` with `math.isfinite()`; non-search tool outputs containing `NaN`/`Inf` (including nested lists/tuples/dicts) are converted into `{"success": False, "output": None, "error": "non_finite_result"}` before span recording so the model handles the tool failure normally.
+- `backend/api/routers/runs.py`:
+  - Ended the read transaction opened by `session.get(Run, run_id)` with `await session.commit()` before `await asyncio.to_thread(runtime.run, ...)` (relying on `expire_on_commit=False`).
+  - Isolated `provider.close()` in its own `try/except` inside an inner `finally` so a provider cleanup error never skips `collector.close(final_status)`.
+  - Added fallback `UPDATE runs SET status='error', ended_at=... WHERE id=:id AND status='running'` when `collector.close()` raises.
+  - Added `reconcile_stale_runs()` to mark abandoned `running` rows as `error` on process startup (ADR-010 single-process local scope).
+  - Added in-process single-run admission guard (`_MAX_CONCURRENT_RUNS = 1`, reserved synchronously before any `await`, returning `429`) so repeated `POST /runs` calls cannot pile up against host Ollama.
+- `backend/api/main.py` (Phase 0): called `reconcile_stale_runs()` on startup inside `lifespan` (catching `SQLAlchemyError`/`OSError` so startup stays resilient).
+- `backend/api/schemas.py`: enforced PostgreSQL signed 32-bit `INTEGER` bounds (`-2_147_483_648..2_147_483_647`) on `benchmark_item_id` and `0..2_147_483_647` on `trial_index`.
+- `backend/db/models.py`: changed `Run.spans` and `Run.evaluations` relationships to `passive_deletes="all"`.
+- `docker-compose.yml` (Phase 0): bound backend port to loopback only (`127.0.0.1:${BACKEND_PORT:-8000}:8000`) to enforce ADR-004's local-only boundary for direct API clients.
+- Tests: added `test_runtime_converts_non_finite_tool_output_to_failure` (`test_runtime.py`), loaded both `spans` and `evaluations` via `selectinload` in `test_delete_run_cascades_to_spans_and_evaluations` (`test_models.py`), and switched `test_runs_api.py` to a per-test disposable PostgreSQL schema using `schema_translate_map={None: schema}` plus tests for int32 bounds, `in_transaction() == False` during inference, `provider.close()` error isolation, `collector.close()` fallback `error` update, `429` concurrency guard, and `reconcile_stale_runs()`.
+
+**Why:**
+- Fixes all 6 valid inline CodeRabbit findings and mitigates all 3 architecture findings minimally within ADR-004 and ADR-010 constraints.
+
+**Tests:**
+- Added: 8 new tests across `test_runtime.py` (+1), `test_models.py` (extended cascade test), and `test_runs_api.py` (+7 new/expanded).
+- Status: all passing — `pytest -v` (`89 passed in 11.92s`), `ruff check .` (`All checks passed!`), `docker compose config --quiet` passed, `agentguard_backend` recreated bound to `127.0.0.1:8000->8000/tcp`, live `GET http://127.0.0.1:8000/health` returned `200`, `0` leftover `test_runs_*` schemas, `0` rows in `public.{benchmark_items,runs,spans}`.
+
+**Self-review notes:**
+- Initial isolated-schema attempt using `search_path="<schema>,public"` let `Base.metadata.create_all(checkfirst=True)` see `public` tables and write into `public` (caught by `assert 9 == 4`). Cleaned up those 12 items / 9 runs and switched to `execution_options={"schema_translate_map": {None: schema}}`, which qualifies every table explicitly.
+- Durable cross-restart job replay / answer recovery remains intentionally out of scope per ADR-010 (no broker/queue); `reconcile_stale_runs()` + fallback status update close the stuck-`running` gap.
+- `docker-compose.yml` Postgres port `5432` was left untouched to keep changes minimal (backend API finding targeted port `8000`).
+- Earlier-phase files modified: `backend/api/main.py` (+7), `backend/agent/runtime.py` (+16/-1), `docker-compose.yml` (+2/-1).
+
+**Commit:** pending (CodeRabbit review-fixes commit on `phase-2-tracing`)
