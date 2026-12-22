@@ -242,3 +242,91 @@
 - `@property` is read-only/covariant (unlike a bare `run: Callable[..., Any]` attribute, which mypy treats as invariant/settable).
 
 **Commit:** included in CodeRabbit follow-up commit on `phase-1-tools-and-executor`
+
+## [2026-12-22 13:32] phase-1: AgentRuntime ReAct loop and run_agent CLI (backlog #9 / GitHub #10)
+
+**What changed:**
+- Added `backend/agent/runtime.py` (`AgentRunResult`, bounded `AgentRuntime` `for`-loop ReAct runtime with `max_steps >= 1`, strict JSON decision parser via `json.loads()` with up to 2 retries per step, non-crashing tool-error feedback and `ProviderError` handling, ID/score-only `context.retrieved_doc_ids` recording with numeric-score guard, and bounded message-history window under 1024 tokens).
+- Added `scripts/run_agent.py` (`--question`, `--provider ollama|gemini`, `--max-steps`; prints step trace, terminal `status`, `steps_used`, `final_answer`; closes `OllamaProvider` in `finally`; catches `NotImplementedError` for `--provider gemini`).
+- Added `backend/tests/unit/test_runtime.py` (9 unit tests covering tool→answer, `max_steps_exceeded`, tool-error continuation, parse-error retry recovery, exhausted retries, `ProviderError`, ID/score-only tracking with bad score guard, `max_steps < 1`, and prompt history bounding).
+- Updated `ISSUES_BACKLOG.md` (checked off Issue #9) and `agentcontext.md` (Gate 1 set to awaiting user manual verification; Section 1 + Section 5 updated; Phase 1 checkbox left unchecked pending user verification).
+
+**Why:**
+- Satisfies ADR-002 and backlog Issue #9 (GitHub Issue #10): delivers the hand-written bounded ReAct agent and CLI needed for Gate 1 manual verification.
+
+**Tests:**
+- Added: `backend/tests/unit/test_runtime.py` (9 tests).
+- Status: all passing — `pytest tests/unit/ -v` (`54 passed in 3.13s`), `ruff check .` and `ruff check scripts/run_agent.py` (`All checks passed!`), `--provider gemini` exits cleanly with `status: error`.
+- Live smoke test against host `phi4-mini` (after clarifying `"action"` must literally be `"tool"` or `"answer"`): Q1 calculator (`48.0`, 2 steps, 0 parse errors), Q2 lookup (`30 September`, 2 steps, 0 parse errors), Q3 search stub (`[]` → honest abstention, 2 steps, 0 parse errors).
+
+**Self-review notes:**
+- Initial live run revealed `phi4-mini` emitted `"action": "lookup"` and `"action": "search"`; updated `_SYSTEM_PROMPT` and `_RETRY_PROMPT` with explicit tool-call examples, eliminating all parse errors on re-run.
+- Line-by-line review also added the numeric-score guard in `_record_retrieval_refs` and `NotImplementedError` handling in `scripts/run_agent.py`.
+- No earlier-phase files touched. Phase 1 stays unchecked until user completes Gate 1 manual verification.
+
+**Commit:** `f44503a` — `phase-1: add AgentRuntime ReAct loop and run_agent CLI — closes #10`
+
+## [2026-12-22 13:45] phase-1: add optional json_mode to OllamaProvider (Gate 1 follow-up)
+
+**What changed:**
+- `backend/providers/ollama.py`: added optional keyword-only `json_mode: bool = False` to `OllamaProvider.__init__`; sends `"format": "json"` in `/api/chat` payload when enabled (default `False` keeps existing callers/tests unchanged).
+- `scripts/run_agent.py`: enabled `json_mode=True` on `OllamaProvider`.
+- `backend/tests/unit/test_providers.py`: added `test_ollama_provider_sends_format_json_when_json_mode_enabled`.
+
+**Why:**
+- User's live Gate 1 verification showed `phi4-mini` returned plain prose (`"I'm sorry, but I can't assist with that."`) on `"What is the Wi-Fi password?"`, exhausting all 3 parse retries. Enabling Ollama's native `format: "json"` ensures valid JSON output (including safe refusals) while preserving `AgentRuntime`'s retry/validation for semantic schema errors.
+
+**Tests:**
+- Added: `test_ollama_provider_sends_format_json_when_json_mode_enabled` (in `backend/tests/unit/test_providers.py`).
+- Status: all passing — `pytest tests/unit/ -v` (`55 passed in 2.92s`), `ruff check .` and `ruff check scripts/run_agent.py` (`All checks passed!`).
+- Live re-run of user's 3 Gate 1 questions (0 parse errors, 0 retries, 16s total): Q1 `(15 + 5) * 3` → `60.0` (2 steps, `completed`), Q2 `late_fee` → `50 USD` (2 steps, `completed`), Q3 `Wi-Fi password` → JSON refusal (1 step, `completed`).
+
+**Self-review notes:**
+- Minimal edit to earlier backlog #5 file (`backend/providers/ollama.py`) approved explicitly by user (Option 1).
+- Phase 1 checkbox & Gate 1 remain open until user re-runs and confirms Manual Verification Steps.
+
+**Commit:** included in `json_mode` follow-up commit on `phase-1-agent-runtime`
+
+## [2026-12-22 13:48] phase-1: Gate 1 manual verification passed
+
+**What changed:**
+- Updated `agentcontext.md`: checked off Phase 1, marked Gate 1 `Passed (2026-12-22)`, advanced active phase to Phase 2 — Tracing Infrastructure, and updated Section 5 Session Handoff Note (also noting `OllamaProvider(json_mode=True)` for Phase 5).
+- Records commit hash `a3a0af8` for the `json_mode` follow-up entry above (without editing prior entries).
+
+**Why:**
+- User executed all 3 Gate 1 manual verification questions via `scripts/run_agent.py` against live host `phi4-mini`:
+  - `(15 + 5) * 3` → `calculator` → `60.0` (`completed`, 2 steps, 0 parse errors)
+  - `late_fee` → `lookup` → `50 USD` (`completed`, 2 steps, 0 parse errors)
+  - `Wi-Fi password` → JSON refusal (`completed`, 1 step, 0 parse errors)
+
+**Tests:**
+- Added: none (documentation closure only).
+- Status: Gate 1 manual verification passed; unit suite remains `55 passed in 2.92s`, `ruff check` clean.
+
+**Self-review notes:**
+- Phase 1 complete and ready for PR push/merge (`phase-1-agent-runtime`, `closes #10`).
+
+**Commit:** `a3a0af8` (`json_mode` code), plus this docs closure commit on `phase-1-agent-runtime`
+
+## [2026-12-22 15:05] phase-1: address CodeRabbit PR review findings
+
+**What changed:**
+- `backend/agent/runtime.py`:
+  - Extracted `_extract_retrieval_refs()` and `_redact_for_record()`; kept raw search text in a local `prompt_history` list used solely for provider calls while `context.tool_results`, `context.messages`, and `steps` retain only `{"id", "score"}` references (no full document text).
+  - Replaced char-only trimming with conservative token-aware budgeting (`_MAX_PROMPT_TOKENS = 1024`, ~3 chars/token + 4 framing tokens/message) covering `_SYSTEM_PROMPT`, anchored `task_message` (`history[0]`), newest/recent turns, and optional `retry_hint`, truncating even an oversized single question when needed.
+  - Caught `RecursionError` alongside `(json.JSONDecodeError, ValueError)` in `_decide()` so deeply nested JSON follows the `parse_error` retry and terminal `status="error"` path.
+- `scripts/run_agent.py`: rendered step events and `final_answer` via `json.dumps(..., ensure_ascii=True)` so model-authored newlines or terminal control sequences cannot spoof CLI status lines or alter terminal state.
+- `backend/tests/unit/test_runtime.py`: updated search-retention test to verify full body reaches the model prompt while staying absent from `context.messages`, `context.tool_results`, and `steps`; added `test_runtime_handles_deeply_nested_json_as_parse_error`, `test_runtime_keeps_prompt_within_token_budget_and_preserves_task`, and `test_runtime_truncates_oversized_single_question_to_token_budget`.
+
+**Why:**
+- Fixes all 5 valid CodeRabbit findings (search content retention, 1024-token full-request budgeting, task-message anchoring during trimming, `RecursionError` handling, and CLI output escaping).
+
+**Tests:**
+- Added: 3 new unit tests in `backend/tests/unit/test_runtime.py` (+ strengthened search-retention assertions).
+- Status: all passing — `pytest tests/unit/ -v` (`57 passed in 2.89s`), `ruff check .` and `ruff check scripts/run_agent.py` (`All checks passed!`), live `scripts/run_agent.py` smoke run completed cleanly with JSON-escaped output (note: `phi4-mini` dropped parentheses in its expression argument `"15 + 5 * 3"` → `30.0`, which is model behavior rather than runtime/calculator behavior).
+
+**Self-review notes:**
+- Zero new Python dependencies added (stdlib conservative token estimator instead of `tiktoken`, respecting version pinning).
+- No earlier-phase files touched.
+
+**Commit:** included in CodeRabbit follow-up commit on `phase-1-agent-runtime`
