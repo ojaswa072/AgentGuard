@@ -7,14 +7,14 @@
 ## 1. Project Current State
 
 **Version:** 0.1.0 (pre-implementation)
-**Active phase:** Phase 1 — Reference Agent (Phase 0 complete)
+**Active phase:** Phase 2 — Tracing Infrastructure (Phase 1 complete)
 **Last updated:** 2026-12-22
-**Last updated by:** Phase 1 — implemented backlog #9 / GitHub #10 (`AgentRuntime` + `scripts/run_agent.py`)
+**Last updated by:** Phase 1 complete — Gate 1 manually verified by Ojaswa
 
 ### Milestone Checklist
 
 - [x] Phase 0 — Project setup (repo scaffold, Docker Compose, FastAPI skeleton, Ollama smoke test)
-- [ ] Phase 1 — Reference agent (ReAct loop, 3 tools, provider interface)
+- [x] Phase 1 — Reference agent (ReAct loop, 3 tools, provider interface)
 - [ ] Phase 2 — Tracing infrastructure (runs/spans persisted, `GET /runs/{id}`)
 - [ ] Phase 3 — Deterministic evaluators (Task Success, Retrieval Relevance, Tool Correctness)
 - [ ] Phase 4 — Benchmark + real retrieval (corpus seeded, 40–50 items labeled, pgvector search live)
@@ -28,7 +28,7 @@
 
 | Gate | Target | Status |
 |---|---|---|
-| Gate 1 — Agent runs locally | End of Phase 1 | Code complete — awaiting user manual verification |
+| Gate 1 — Agent runs locally | End of Phase 1 | Passed (2026-12-22) |
 | Gate 2 — Tracing works | End of Phase 2 | Not started |
 | Gate 3 — Deterministic evaluation works | End of Phase 3 | Not started |
 | Gate 4 — Groundedness judge works (calibrated) | End of Phase 5 | Not started |
@@ -129,6 +129,6 @@ Pin exact versions here as soon as they're installed in Phase 0 — an agent pic
 
 *(Fill this in at the end of every session so the next session — human or agent — can resume without re-reading the whole history.)*
 
-**Last session ended at:** Phase 1 code complete on `phase-1-agent-runtime` (`f44503a`) — backlog #5–#8 merged (`55bd82a`) and backlog #9 / GitHub #10 (`AgentRuntime` ReAct loop + `scripts/run_agent.py`) implemented and verified (54/54 unit tests, `ruff`, and 3/3 zero-retry live `phi4-mini` runs).
-**Next task to pick up:** User runs Gate 1 manual verification (3 sample questions via `scripts/run_agent.py`), marks Phase 1 complete, pushes/merges `phase-1-agent-runtime`, then starts Phase 2 — Tracing Infrastructure (Issue #10 ORM models + Alembic migration).
-**Anything mid-flight / uncommitted:** `phase-1-agent-runtime` ready to push once reviewed; Phase 1 checkbox & Gate 1 stay open until user runs Manual Verification Steps. Note: `settings.database_url` may be `str | sqlalchemy.engine.URL` (pass directly to SQLAlchemy in Alembic/`seed_db.py`). `ollama_timeout_seconds` defaults to `30.0` (adjustable via `OLLAMA_TIMEOUT_SECONDS` in `.env` / Compose). Benchmark domain locked to College Policy Handbook (solo build; friend assisting on Q001-Q015 calibration and Q016-Q050 labeling once Phase 4 docs exist). Verify `docs/blueprint.md` Section 4.1 DDL vs benchmark JSON schema and ADR-003 corpus size before Phase 4. Note: `docs/blueprint.md` Section 2.3 is Trace Entity Relationships; canonical `AgentContext` fields are in `ISSUES_BACKLOG.md` Issue #6.
+**Last session ended at:** Phase 1 complete and Gate 1 passed on `phase-1-agent-runtime` (`f44503a`, `a3a0af8`) — all 3 manual questions completed via `scripts/run_agent.py` with 0 parse errors and 0 retries (`55/55` unit tests, `ruff` clean).
+**Next task to pick up:** Push/merge `phase-1-agent-runtime` (closes GitHub #10), sync `main`, then start Phase 2 — Tracing Infrastructure (Issue #10 SQLAlchemy ORM models + Alembic migration, Issue #11 `TraceCollector`, Issue #12 Runs API endpoints).
+**Anything mid-flight / uncommitted:** `phase-1-agent-runtime` ready to push and squash-merge (`closes #10`). Note: `settings.database_url` may be `str | sqlalchemy.engine.URL` (pass directly to SQLAlchemy in Alembic/`seed_db.py`). `ollama_timeout_seconds` defaults to `30.0` (adjustable via `OLLAMA_TIMEOUT_SECONDS` in `.env` / Compose). `OllamaProvider` supports `json_mode=True` (`format: "json"`), used by `scripts/run_agent.py` and reusable by Phase 5's `GroundednessEvaluator`. Benchmark domain locked to College Policy Handbook (solo build; friend assisting on Q001-Q015 calibration and Q016-Q050 labeling once Phase 4 docs exist). Verify `docs/blueprint.md` Section 4.1 DDL vs benchmark JSON schema and ADR-003 corpus size before Phase 4. Note: `docs/blueprint.md` Section 2.3 is Trace Entity Relationships; canonical `AgentContext` fields are in `ISSUES_BACKLOG.md` Issue #6.

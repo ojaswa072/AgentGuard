@@ -286,3 +286,24 @@
 - Phase 1 checkbox & Gate 1 remain open until user re-runs and confirms Manual Verification Steps.
 
 **Commit:** included in `json_mode` follow-up commit on `phase-1-agent-runtime`
+
+## [2026-12-22 13:48] phase-1: Gate 1 manual verification passed
+
+**What changed:**
+- Updated `agentcontext.md`: checked off Phase 1, marked Gate 1 `Passed (2026-12-22)`, advanced active phase to Phase 2 — Tracing Infrastructure, and updated Section 5 Session Handoff Note (also noting `OllamaProvider(json_mode=True)` for Phase 5).
+- Records commit hash `a3a0af8` for the `json_mode` follow-up entry above (without editing prior entries).
+
+**Why:**
+- User executed all 3 Gate 1 manual verification questions via `scripts/run_agent.py` against live host `phi4-mini`:
+  - `(15 + 5) * 3` → `calculator` → `60.0` (`completed`, 2 steps, 0 parse errors)
+  - `late_fee` → `lookup` → `50 USD` (`completed`, 2 steps, 0 parse errors)
+  - `Wi-Fi password` → JSON refusal (`completed`, 1 step, 0 parse errors)
+
+**Tests:**
+- Added: none (documentation closure only).
+- Status: Gate 1 manual verification passed; unit suite remains `55 passed in 2.92s`, `ruff check` clean.
+
+**Self-review notes:**
+- Phase 1 complete and ready for PR push/merge (`phase-1-agent-runtime`, `closes #10`).
+
+**Commit:** `a3a0af8` (`json_mode` code), plus this docs closure commit on `phase-1-agent-runtime`
