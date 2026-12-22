@@ -242,3 +242,26 @@
 - `@property` is read-only/covariant (unlike a bare `run: Callable[..., Any]` attribute, which mypy treats as invariant/settable).
 
 **Commit:** included in CodeRabbit follow-up commit on `phase-1-tools-and-executor`
+
+## [2026-12-22 13:32] phase-1: AgentRuntime ReAct loop and run_agent CLI (backlog #9 / GitHub #10)
+
+**What changed:**
+- Added `backend/agent/runtime.py` (`AgentRunResult`, bounded `AgentRuntime` `for`-loop ReAct runtime with `max_steps >= 1`, strict JSON decision parser via `json.loads()` with up to 2 retries per step, non-crashing tool-error feedback and `ProviderError` handling, ID/score-only `context.retrieved_doc_ids` recording with numeric-score guard, and bounded message-history window under 1024 tokens).
+- Added `scripts/run_agent.py` (`--question`, `--provider ollama|gemini`, `--max-steps`; prints step trace, terminal `status`, `steps_used`, `final_answer`; closes `OllamaProvider` in `finally`; catches `NotImplementedError` for `--provider gemini`).
+- Added `backend/tests/unit/test_runtime.py` (9 unit tests covering tool→answer, `max_steps_exceeded`, tool-error continuation, parse-error retry recovery, exhausted retries, `ProviderError`, ID/score-only tracking with bad score guard, `max_steps < 1`, and prompt history bounding).
+- Updated `ISSUES_BACKLOG.md` (checked off Issue #9) and `agentcontext.md` (Gate 1 set to awaiting user manual verification; Section 1 + Section 5 updated; Phase 1 checkbox left unchecked pending user verification).
+
+**Why:**
+- Satisfies ADR-002 and backlog Issue #9 (GitHub Issue #10): delivers the hand-written bounded ReAct agent and CLI needed for Gate 1 manual verification.
+
+**Tests:**
+- Added: `backend/tests/unit/test_runtime.py` (9 tests).
+- Status: all passing — `pytest tests/unit/ -v` (`54 passed in 3.13s`), `ruff check .` and `ruff check scripts/run_agent.py` (`All checks passed!`), `--provider gemini` exits cleanly with `status: error`.
+- Live smoke test against host `phi4-mini` (after clarifying `"action"` must literally be `"tool"` or `"answer"`): Q1 calculator (`48.0`, 2 steps, 0 parse errors), Q2 lookup (`30 September`, 2 steps, 0 parse errors), Q3 search stub (`[]` → honest abstention, 2 steps, 0 parse errors).
+
+**Self-review notes:**
+- Initial live run revealed `phi4-mini` emitted `"action": "lookup"` and `"action": "search"`; updated `_SYSTEM_PROMPT` and `_RETRY_PROMPT` with explicit tool-call examples, eliminating all parse errors on re-run.
+- Line-by-line review also added the numeric-score guard in `_record_retrieval_refs` and `NotImplementedError` handling in `scripts/run_agent.py`.
+- No earlier-phase files touched. Phase 1 stays unchecked until user completes Gate 1 manual verification.
+
+**Commit:** `f44503a` — `phase-1: add AgentRuntime ReAct loop and run_agent CLI — closes #10`

@@ -204,11 +204,11 @@ The agent needs exactly 3 tools. `CalculatorTool` handles arithmetic safely (no 
 The core of the project: a hand-written ReAct loop that runs at most `MAX_STEPS` steps. Each step asks the LLM to decide whether to call a tool or produce a final answer. No LangGraph, no agent framework — every line of decision logic is written and owned by the team.
 
 **Acceptance Criteria:**
-- [ ] Loop terminates after at most `MAX_STEPS` steps (default 6) — never runs indefinitely
-- [ ] Each step produces exactly one of: tool call, final answer, or error
-- [ ] A tool error result is added to the context and the loop continues (no crash)
-- [ ] `status` is set correctly on termination: `completed`, `max_steps_exceeded`, or `error`
-- [ ] `pytest backend/tests/unit/test_runtime.py` passes with a mocked `LLMProvider`
+- [x] Loop terminates after at most `MAX_STEPS` steps (default 6) — never runs indefinitely
+- [x] Each step produces exactly one of: tool call, final answer, or error
+- [x] A tool error result is added to the context and the loop continues (no crash)
+- [x] `status` is set correctly on termination: `completed`, `max_steps_exceeded`, or `error`
+- [x] `pytest backend/tests/unit/test_runtime.py` passes with a mocked `LLMProvider`
 
 **Technical Specs:**
 - `backend/agent/runtime.py`
