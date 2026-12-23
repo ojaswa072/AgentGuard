@@ -14,13 +14,32 @@ from .base import Evaluator
 logger = logging.getLogger(__name__)
 
 
+def _safe_getattr(obj: object, attr: str, default: object = None) -> object:
+    try:
+        return getattr(obj, attr, default)
+    except Exception:
+        return default
+
+
+def _safe_bool_attr(obj: object, attr: str, default: bool = False) -> bool:
+    try:
+        return bool(getattr(obj, attr, default))
+    except Exception:
+        return default
+
+
+def _sanitize_text(value: str) -> str:
+    # PostgreSQL TEXT columns reject NUL bytes, which would roll back the whole batch.
+    return value.replace("\x00", "")
+
+
 def _fallback_metric_name(evaluator: Evaluator) -> str:
-    metric_name = getattr(evaluator, "metric_name", None)
-    if isinstance(metric_name, str) and metric_name.strip():
-        return metric_name
-    name = getattr(evaluator, "name", None)
-    if isinstance(name, str) and name.strip():
-        return name
+    for attr in ("metric_name", "name"):
+        value = _safe_getattr(evaluator, attr)
+        if isinstance(value, str):
+            cleaned = _sanitize_text(value)
+            if cleaned.strip():
+                return cleaned
     return type(evaluator).__name__
 
 
@@ -82,8 +101,8 @@ class EvaluatorEngine:
                         run_id=run.id,
                         metric_name=metric_name,
                         score=0.0,
-                        rationale=f"evaluator_error: {exc}",
-                        is_llm_judge=bool(getattr(evaluator, "is_llm_judge", False)),
+                        rationale=f"evaluator_error: {_sanitize_text(str(exc))}",
+                        is_llm_judge=_safe_bool_attr(evaluator, "is_llm_judge", False),
                     )
                 evaluations.append(evaluation)
 
@@ -96,4 +115,7 @@ class EvaluatorEngine:
             except Exception:
                 await session.rollback()
                 raise
+            # Ensure returned rows stay readable even if session_factory uses expire_on_commit=True.
+            for evaluation in evaluations:
+                await session.refresh(evaluation)
             return evaluations
