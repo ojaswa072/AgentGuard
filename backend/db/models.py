@@ -12,6 +12,7 @@ from sqlalchemy import (
     Index,
     Integer,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -114,7 +115,11 @@ class Run(Base):
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     benchmark_item: Mapped[BenchmarkItem] = relationship(back_populates="runs")
-    spans: Mapped[list["Span"]] = relationship(back_populates="run", passive_deletes="all")
+    spans: Mapped[list["Span"]] = relationship(
+        back_populates="run",
+        order_by="Span.started_at, Span.id",
+        passive_deletes="all",
+    )
     evaluations: Mapped[list["Evaluation"]] = relationship(
         back_populates="run",
         passive_deletes="all",
@@ -162,7 +167,10 @@ class Span(Base):
 
 class Evaluation(Base):
     __tablename__ = "evaluations"
-    __table_args__ = (Index("evaluations_run_idx", "run_id"),)
+    __table_args__ = (
+        Index("evaluations_run_idx", "run_id"),
+        UniqueConstraint("run_id", "metric_name", name="uq_evaluations_run_metric"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     run_id: Mapped[uuid.UUID] = mapped_column(

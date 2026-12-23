@@ -1,5 +1,5 @@
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
@@ -51,6 +51,7 @@ async def test_schema_tables_indexes_and_score_nullability(db_session: AsyncSess
     assert "runs_item_provider_idx" in indexes
     assert "spans_run_idx" in indexes
     assert "evaluations_run_idx" in indexes
+    assert "uq_evaluations_run_metric" in indexes
 
     nullable_res = await db_session.execute(
         text(
@@ -256,3 +257,57 @@ async def test_delete_run_cascades_to_spans_and_evaluations(db_session: AsyncSes
     assert span_count == 0
     assert eval_count == 0
     assert item_count == 1
+
+
+@pytest.mark.asyncio
+async def test_evaluations_unique_constraint_rejects_duplicate_metric(
+    db_session: AsyncSession,
+) -> None:
+    item = BenchmarkItem(question="Unique eval test", category="answerable")
+    db_session.add(item)
+    await db_session.flush()
+    run = Run(benchmark_item_id=item.id, provider="ollama", model_name="phi4-mini", status="completed")
+    db_session.add(run)
+    await db_session.flush()
+
+    db_session.add(Evaluation(run_id=run.id, metric_name="task_success", score=0.5))
+    await db_session.flush()
+
+    with pytest.raises(IntegrityError):
+        async with db_session.begin_nested():
+            db_session.add(Evaluation(run_id=run.id, metric_name="task_success", score=1.0))
+            await db_session.flush()
+
+
+@pytest.mark.asyncio
+async def test_run_spans_ordered_by_started_at_then_id(db_session: AsyncSession) -> None:
+    item = BenchmarkItem(question="Span ordering test", category="answerable")
+    db_session.add(item)
+    await db_session.flush()
+    run = Run(benchmark_item_id=item.id, provider="ollama", model_name="phi4-mini", status="completed")
+    db_session.add(run)
+    await db_session.flush()
+
+    t1 = datetime.now(UTC)
+    t2 = t1 + timedelta(seconds=1)
+    id_low = uuid.UUID("00000000-0000-0000-0000-000000000001")
+    id_high = uuid.UUID("00000000-0000-0000-0000-000000000002")
+
+    # Insert deliberately out of order, including a timestamp tie.
+    db_session.add_all(
+        [
+            Span(run_id=run.id, span_type="llm_call", name="later", started_at=t2),
+            Span(id=id_high, run_id=run.id, span_type="tool_call", name="tie_high", started_at=t1),
+            Span(id=id_low, run_id=run.id, span_type="agent_run", name="tie_low", started_at=t1),
+        ]
+    )
+    run_id = run.id
+    await db_session.flush()
+    db_session.expire_all()
+
+    loaded = (
+        await db_session.execute(
+            select(Run).where(Run.id == run_id).options(selectinload(Run.spans))
+        )
+    ).scalar_one()
+    assert [s.name for s in loaded.spans] == ["tie_low", "tie_high", "later"]
