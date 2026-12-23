@@ -340,6 +340,10 @@ async def test_run_all_refreshes_rows_before_session_close_when_expire_on_commit
 
 @pytest.mark.asyncio
 async def test_run_all_survives_raising_metadata_properties_and_nul_bytes() -> None:
+    class _HostileBool:
+        def __bool__(self) -> bool:
+            raise RuntimeError("broken __bool__")
+
     class _HostileMetadataEvaluator(Evaluator):
         @property
         def metric_name(self) -> str:
@@ -351,6 +355,14 @@ async def test_run_all_survives_raising_metadata_properties_and_nul_bytes() -> N
 
         def evaluate(self, run: Run, item: BenchmarkItem) -> EvaluationResult:
             raise RuntimeError("bad\x00message")
+
+    class _NulNameHostileBoolEvaluator(Evaluator):
+        metric_name = "\x00   "
+        name = "fallback_name\x00"
+        is_llm_judge = _HostileBool()
+
+        def evaluate(self, run: Run, item: BenchmarkItem) -> EvaluationResult:
+            raise RuntimeError("boom")
 
     run = _make_closed_run()
     session = _MockSession(run)
@@ -364,17 +376,19 @@ async def test_run_all_survives_raising_metadata_properties_and_nul_bytes() -> N
     )
 
     engine = EvaluatorEngine(
-        [_HostileMetadataEvaluator(), after],
+        [_HostileMetadataEvaluator(), _NulNameHostileBoolEvaluator(), after],
         session_factory=_make_session_factory(session),
     )
     rows = await engine.run_all(run.id)
 
     assert session.commit_count == 1
-    assert len(rows) == 2
+    assert len(rows) == 3
     assert rows[0].metric_name == "_HostileMetadataEvaluator"
     assert rows[0].score == 0.0
     assert rows[0].rationale == "evaluator_error: badmessage"
     assert "\x00" not in (rows[0].rationale or "")
     assert rows[0].is_llm_judge is False
-    assert rows[1].metric_name == "task_success"
-    assert rows[1].score == 1.0
+    assert rows[1].metric_name == "fallback_name"
+    assert rows[1].is_llm_judge is False
+    assert rows[2].metric_name == "task_success"
+    assert rows[2].score == 1.0

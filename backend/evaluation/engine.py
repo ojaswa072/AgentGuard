@@ -21,18 +21,25 @@ def _safe_getattr(obj: object, attr: str, default: object = None) -> object:
         return default
 
 
+def _safe_bool_attr(obj: object, attr: str, default: bool = False) -> bool:
+    try:
+        return bool(getattr(obj, attr, default))
+    except Exception:
+        return default
+
+
 def _sanitize_text(value: str) -> str:
     # PostgreSQL TEXT columns reject NUL bytes, which would roll back the whole batch.
     return value.replace("\x00", "")
 
 
 def _fallback_metric_name(evaluator: Evaluator) -> str:
-    metric_name = _safe_getattr(evaluator, "metric_name")
-    if isinstance(metric_name, str) and metric_name.strip():
-        return _sanitize_text(metric_name)
-    name = _safe_getattr(evaluator, "name")
-    if isinstance(name, str) and name.strip():
-        return _sanitize_text(name)
+    for attr in ("metric_name", "name"):
+        value = _safe_getattr(evaluator, attr)
+        if isinstance(value, str):
+            cleaned = _sanitize_text(value)
+            if cleaned.strip():
+                return cleaned
     return type(evaluator).__name__
 
 
@@ -95,7 +102,7 @@ class EvaluatorEngine:
                         metric_name=metric_name,
                         score=0.0,
                         rationale=f"evaluator_error: {_sanitize_text(str(exc))}",
-                        is_llm_judge=bool(_safe_getattr(evaluator, "is_llm_judge", False)),
+                        is_llm_judge=_safe_bool_attr(evaluator, "is_llm_judge", False),
                     )
                 evaluations.append(evaluation)
 
