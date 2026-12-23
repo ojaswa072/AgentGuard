@@ -1,8 +1,11 @@
 import logging
+import math
 import uuid
 from collections.abc import Sequence
+from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import joinedload, selectinload
 
@@ -33,6 +36,25 @@ def _sanitize_text(value: str) -> str:
     return value.replace("\x00", "")
 
 
+def _normalize_optional_text(value: object, field_name: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"{field_name} must be str or None")
+    return _sanitize_text(value)
+
+
+def _validate_score(value: object) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"score must be a finite number or None, got {value!r}")
+    score = float(value)
+    if not math.isfinite(score):
+        raise ValueError(f"score must be finite, got {value!r}")
+    return score
+
+
 def _fallback_metric_name(evaluator: Evaluator) -> str:
     for attr in ("metric_name", "name"):
         value = _safe_getattr(evaluator, attr)
@@ -44,7 +66,7 @@ def _fallback_metric_name(evaluator: Evaluator) -> str:
 
 
 class EvaluatorEngine:
-    """Runs registered evaluators on a closed run and persists rows in one transaction."""
+    """Runs registered evaluators on a closed run and upserts rows in one transaction."""
 
     def __init__(
         self,
@@ -78,17 +100,33 @@ class EvaluatorEngine:
             if item is None:
                 raise LookupError(f"BenchmarkItem for run {run_uuid} not found")
 
-            evaluations: list[Evaluation] = []
+            rows_by_metric: dict[str, dict[str, Any]] = {}
             for evaluator in self._evaluators:
                 try:
-                    outcome = evaluator.evaluate(run, item)
-                    evaluation = Evaluation(
-                        run_id=run.id,
-                        metric_name=outcome["metric_name"],
-                        score=outcome["score"],
-                        rationale=outcome["rationale"],
-                        is_llm_judge=outcome["is_llm_judge"],
+                    outcome = await evaluator.evaluate(run, item)
+                    raw_metric_name = outcome["metric_name"]
+                    if not isinstance(raw_metric_name, str):
+                        raise ValueError("metric_name must be a non-empty string")
+                    metric_name = _sanitize_text(raw_metric_name)
+                    if not metric_name.strip():
+                        raise ValueError("metric_name must be a non-empty string")
+                    score = _validate_score(outcome["score"])
+                    rationale = _normalize_optional_text(outcome["rationale"], "rationale")
+                    is_llm_judge = outcome["is_llm_judge"]
+                    if not isinstance(is_llm_judge, bool):
+                        raise ValueError("is_llm_judge must be a bool")
+                    judge_model = _normalize_optional_text(
+                        outcome.get("judge_model"),
+                        "judge_model",
                     )
+                    row: dict[str, Any] = {
+                        "run_id": run.id,
+                        "metric_name": metric_name,
+                        "score": score,
+                        "rationale": rationale,
+                        "is_llm_judge": is_llm_judge,
+                        "judge_model": judge_model,
+                    }
                 except Exception as exc:
                     metric_name = _fallback_metric_name(evaluator)
                     logger.warning(
@@ -97,25 +135,49 @@ class EvaluatorEngine:
                         run.id,
                         exc,
                     )
-                    evaluation = Evaluation(
-                        run_id=run.id,
-                        metric_name=metric_name,
-                        score=0.0,
-                        rationale=f"evaluator_error: {_sanitize_text(str(exc))}",
-                        is_llm_judge=_safe_bool_attr(evaluator, "is_llm_judge", False),
+                    row = {
+                        "run_id": run.id,
+                        "metric_name": metric_name,
+                        "score": 0.0,
+                        "rationale": f"evaluator_error: {_sanitize_text(str(exc))}",
+                        "is_llm_judge": _safe_bool_attr(evaluator, "is_llm_judge", False),
+                        "judge_model": None,
+                    }
+
+                if row["metric_name"] in rows_by_metric:
+                    logger.warning(
+                        "Duplicate metric_name %r in evaluation batch for run %s; "
+                        "keeping latest result",
+                        row["metric_name"],
+                        run.id,
                     )
-                evaluations.append(evaluation)
+                rows_by_metric[row["metric_name"]] = row
 
-            if not evaluations:
-                return evaluations
+            if not rows_by_metric:
+                return []
 
-            session.add_all(evaluations)
+            insert_stmt = insert(Evaluation).values(list(rows_by_metric.values()))
+            upsert_stmt = insert_stmt.on_conflict_do_update(
+                constraint="uq_evaluations_run_metric",
+                set_={
+                    "score": insert_stmt.excluded.score,
+                    "rationale": insert_stmt.excluded.rationale,
+                    "is_llm_judge": insert_stmt.excluded.is_llm_judge,
+                    "judge_model": insert_stmt.excluded.judge_model,
+                },
+            ).returning(Evaluation)
+
             try:
+                upsert_result = await session.execute(
+                    upsert_stmt,
+                    execution_options={"populate_existing": True},
+                )
+                evaluations = list(upsert_result.scalars().all())
+                # Expunge before commit so returned rows remain readable with expire_on_commit=True.
+                for evaluation in evaluations:
+                    session.expunge(evaluation)
                 await session.commit()
             except Exception:
                 await session.rollback()
                 raise
-            # Ensure returned rows stay readable even if session_factory uses expire_on_commit=True.
-            for evaluation in evaluations:
-                await session.refresh(evaluation)
             return evaluations
