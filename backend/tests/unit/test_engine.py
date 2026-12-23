@@ -22,18 +22,24 @@ class _MockSession:
         run: Run | None,
         *,
         fail_commit: bool = False,
+        expire_on_commit: bool = False,
     ) -> None:
         self._run = run
         self._fail_commit = fail_commit
+        self._expire_on_commit = expire_on_commit
         self.executed: list[Any] = []
         self.added: list[Evaluation] = []
+        self.refreshed: list[Evaluation] = []
+        self.closed = False
         self.commit_count = 0
         self.rollback_count = 0
+        self._expired: dict[int, dict[str, Any]] = {}
 
     async def __aenter__(self) -> "_MockSession":
         return self
 
     async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        self.closed = True
         return None
 
     async def execute(self, stmt: Any) -> _ScalarResult:
@@ -47,6 +53,24 @@ class _MockSession:
         self.commit_count += 1
         if self._fail_commit:
             raise RuntimeError("db commit failed")
+        if self._expire_on_commit:
+            for obj in self.added:
+                self._expired[id(obj)] = {
+                    "run_id": obj.run_id,
+                    "metric_name": obj.metric_name,
+                    "score": obj.score,
+                    "rationale": obj.rationale,
+                    "is_llm_judge": obj.is_llm_judge,
+                }
+                obj.metric_name = "<expired>"  # type: ignore[assignment]
+
+    async def refresh(self, obj: Evaluation) -> None:
+        assert not self.closed
+        self.refreshed.append(obj)
+        saved = self._expired.pop(id(obj), None)
+        if saved is not None:
+            for key, value in saved.items():
+                setattr(obj, key, value)
 
     async def rollback(self) -> None:
         self.rollback_count += 1
@@ -286,3 +310,71 @@ async def test_run_all_uses_default_session_factory(monkeypatch: pytest.MonkeyPa
 
     assert len(rows) == 1
     assert session.commit_count == 1
+    assert session.refreshed == rows
+
+
+@pytest.mark.asyncio
+async def test_run_all_refreshes_rows_before_session_close_when_expire_on_commit() -> None:
+    run = _make_closed_run()
+    session = _MockSession(run, expire_on_commit=True)
+    evaluator = _StaticEvaluator(
+        {
+            "metric_name": "task_success",
+            "score": 1.0,
+            "rationale": "Exact match",
+            "is_llm_judge": False,
+        }
+    )
+
+    engine = EvaluatorEngine([evaluator], session_factory=_make_session_factory(session))
+    rows = await engine.run_all(run.id)
+
+    assert session.closed is True
+    assert session.commit_count == 1
+    assert session.refreshed == rows
+    assert rows[0].metric_name == "task_success"
+    assert rows[0].score == 1.0
+    assert rows[0].rationale == "Exact match"
+    assert rows[0].is_llm_judge is False
+
+
+@pytest.mark.asyncio
+async def test_run_all_survives_raising_metadata_properties_and_nul_bytes() -> None:
+    class _HostileMetadataEvaluator(Evaluator):
+        @property
+        def metric_name(self) -> str:
+            raise RuntimeError("broken metric_name property")
+
+        @property
+        def is_llm_judge(self) -> bool:
+            raise RuntimeError("broken is_llm_judge property")
+
+        def evaluate(self, run: Run, item: BenchmarkItem) -> EvaluationResult:
+            raise RuntimeError("bad\x00message")
+
+    run = _make_closed_run()
+    session = _MockSession(run)
+    after = _StaticEvaluator(
+        {
+            "metric_name": "task_success",
+            "score": 1.0,
+            "rationale": "Passed",
+            "is_llm_judge": False,
+        }
+    )
+
+    engine = EvaluatorEngine(
+        [_HostileMetadataEvaluator(), after],
+        session_factory=_make_session_factory(session),
+    )
+    rows = await engine.run_all(run.id)
+
+    assert session.commit_count == 1
+    assert len(rows) == 2
+    assert rows[0].metric_name == "_HostileMetadataEvaluator"
+    assert rows[0].score == 0.0
+    assert rows[0].rationale == "evaluator_error: badmessage"
+    assert "\x00" not in (rows[0].rationale or "")
+    assert rows[0].is_llm_judge is False
+    assert rows[1].metric_name == "task_success"
+    assert rows[1].score == 1.0
