@@ -274,6 +274,9 @@ async def test_task_evaluator_runs_inside_evaluator_engine() -> None:
         async def commit(self) -> None:
             self.commits += 1
 
+        async def refresh(self, obj: Evaluation) -> None:
+            return None
+
         async def rollback(self) -> None:
             self.added.clear()
 
