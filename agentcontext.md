@@ -8,8 +8,8 @@
 
 **Version:** 0.1.0 (pre-implementation)
 **Active phase:** Phase 3 — Deterministic Evaluators (Phase 2 complete)
-**Last updated:** 2026-12-22
-**Last updated by:** Phase 2 complete — Gate 2 manually verified by Ojaswa
+**Last updated:** 2026-12-25
+**Last updated by:** Phase 3 — Issues #13, #14 merged (`1935dc9`, `67e4f4e`); Issue #16 implemented (`9985f3a`)
 
 ### Milestone Checklist
 
@@ -130,6 +130,6 @@ Pin exact versions here as soon as they're installed in Phase 0 — an agent pic
 
 *(Fill this in at the end of every session so the next session — human or agent — can resume without re-reading the whole history.)*
 
-**Last session ended at:** Phase 2 complete and Gate 2 passed on `phase-2-tracing` (`a439456`, `875a21f`, `df3d588`, `8c5bb8d`, `a4b312a`, `2249428`, plus Gate 2 closure commit) — live run `944be0cb-d577-412b-834a-57d91418ad9f` verified end-to-end (`81/81` tests passing, `ruff check .` clean, test rows cleaned up).
-**Next task to pick up:** Push and PR/merge `phase-2-tracing` (closes GitHub #11, #12, #13), sync `main`, then start Phase 3 — Deterministic Evaluators (Issues #13–#16).
-**Anything mid-flight / uncommitted:** `phase-2-tracing` ready to push (7 linear commits total including Gate 2 docs closure; no merge commits). Locked schema decisions in ADR-011 (`evaluations.score` nullable; `runs.condition` derived via `COALESCE(failure_config->>'mode', 'normal')`). `agentguard_db` is healthy on `agentguard_default:5432` after stopping `postgres-db`. `POST /runs` uses `OllamaProvider(settings, json_mode=True)` via `asyncio.to_thread()` inside `BackgroundTasks` with a fresh `AsyncSession` (`get_session_factory()`). Note: `settings.database_url` may be `str | sqlalchemy.engine.URL`. `AgentRuntime` emits `gen_ai.*` attributes with zero raw search text in spans. Benchmark domain locked to College Policy Handbook.
+**Last session ended at:** Phase 3 Issues #13 (`1935dc9`), #14 (`67e4f4e`), and #16 (`9985f3a` on `phase-3-latency-and-evaluations-api`) implemented and verified (`alembic upgrade head` at `0002_evals_unique_run_metric`, `163/163` tests passing, `ruff check .` clean, `0` leaked DB rows).
+**Next task to pick up:** Merge `phase-3-latency-and-evaluations-api` (closes GitHub #17), resolve/merge Issue #15 (`RetrievalEvaluator` + `ToolEvaluator`, GitHub #16), add those 2 evaluators to `_default_evaluators()` in `backend/api/routers/evaluations.py`, then run Gate 3 manual verification (3 fixture traces).
+**Anything mid-flight / uncommitted:** `phase-3-latency-and-evaluations-api` ready to push/PR. Phase 3 & Gate 3 stay open until Issue #15 merges and Gate 3 passes. Alembic head is now `0002_evals_unique_run_metric` (`uq_evaluations_run_metric`, `Run.spans` ordered by `started_at, id`). `Evaluator.evaluate()` is standardized as `async def`. `backend/api/routers/evaluations.py` currently wires `[TaskEvaluator(), LatencyEvaluator()]` only (no stubs). `agentguard_db` is healthy on `5432` after stopping `postgres-db`. Note: `settings.database_url` may be `str | sqlalchemy.engine.URL`. Benchmark domain locked to College Policy Handbook.

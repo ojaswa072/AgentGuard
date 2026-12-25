@@ -479,3 +479,45 @@
 - Earlier-phase file touched: `backend/api/main.py` (+3/-2).
 
 **Commit:** pending (follow-up review-fixes commit on `phase-2-tracing`)
+
+## [2026-12-25 23:47] phase-3: Evaluator ABC, EvaluatorEngine, and TaskEvaluator (merged #13/#14)
+
+**What changed:**
+- Merged PR #31 (`1935dc9`, backlog #13 / GitHub #14): async `Evaluator` ABC with optional `judge_model`, idempotent `EvaluatorEngine` using PostgreSQL `INSERT ... ON CONFLICT ON CONSTRAINT uq_evaluations_run_metric DO UPDATE ... RETURNING` + batch dedup + `session.expunge()`, `0002_evals_unique_run_metric` migration, `Run.spans` `order_by="Span.started_at, Span.id"`, and normal-path `\x00`/`math.isfinite()` validation.
+- Merged PR #37 (`67e4f4e`, backlog #14 / GitHub #15): `normalize_text()` (ASCII + Unicode punctuation removal in `backend/evaluation/utils.py`), async `TaskEvaluator` (exact normalized match, word-boundary abstention check preserving punctuation boundaries, exact `ambiguous`/`conflicting` `score=None` rationale, root-span-only `final_answer` extraction).
+- Updated `ISSUES_BACKLOG.md` (checked off #13 with `async def` alignment and #14).
+
+**Why:**
+- Establishes the shared async evaluation interface, idempotent persistence, and deterministic task-success scoring.
+
+**Tests:**
+- Status: all passing — verified in `phase-3-latency-and-evaluations-api` full run (`163 passed in 15.54s`, `ruff check .` clean).
+
+**Self-review notes:**
+- Both PRs merged cleanly onto `main` after review and Docker verification.
+
+**Commit:** `1935dc9` (backlog #13 / GitHub #14), `67e4f4e` (backlog #14 / GitHub #15)
+
+## [2026-12-25 23:47] phase-3: LatencyEvaluator and evaluations API endpoints (backlog #16 / GitHub #17)
+
+**What changed:**
+- Added `backend/evaluation/latency.py` (`LatencyEvaluator`: `score` = total run duration ms clamped `>= 0.0`, JSON rationale `{"llm_ms", "retrieval_ms", "tool_ms"}` ignoring `agent_run` and unfinished child spans, `0.0` + `"run still in progress"` when `run.ended_at is None`).
+- Re-exported `LatencyEvaluator` in `backend/evaluation/__init__.py`.
+- Added `EvaluationResponse` in `backend/api/schemas.py` matching `docs/blueprint.md` §4.2.
+- Added `backend/api/routers/evaluations.py` (`POST /runs/{run_id}/evaluate` returning `200`, `404` on missing run, `409` on running run; `GET /runs/{run_id}/evaluations` returning `200 []` when unevaluated or sorted by `metric_name ASC`, `404` on missing run). `_default_evaluators()` wires `[TaskEvaluator(), LatencyEvaluator()]` until Issue #15 merges.
+- Registered `evaluations_router` in `backend/api/main.py` (+2 lines).
+- Added `backend/tests/unit/test_latency_evaluator.py` (4 tests) and `backend/tests/integration/test_evaluations_api.py` (2 schema-isolated Postgres tests covering idempotent re-evaluation, JSON breakdown, `[]`, `409`, `404`, and `422`).
+- Updated `ISSUES_BACKLOG.md` (checked off #16) and `agentcontext.md` (Section 1/5; Phase 3 & Gate 3 remain open).
+
+**Why:**
+- Satisfies backlog Issue #16 (GitHub Issue #17) with minimal, zero-bloat code and full real-Postgres integration coverage.
+
+**Tests:**
+- Added: 4 unit tests + 2 integration tests.
+- Status: all passing — `alembic upgrade head` (`0002_evals_unique_run_metric (head)`), `pytest -v` (`163 passed in 15.54s`), `ruff check .` (`All checks passed!`), live OpenAPI routes verified, `0` leaked rows across all 5 app tables.
+
+**Self-review notes:**
+- Earlier-phase file touched: `backend/api/main.py` (+2 lines to mount `evaluations_router` at `/runs`).
+- Issue #15 (`RetrievalEvaluator` + `ToolEvaluator`) intentionally omitted (PR still has merge conflicts); add both to `_default_evaluators()` in `backend/api/routers/evaluations.py` once merged.
+
+**Commit:** `9985f3a` — `phase-3: add LatencyEvaluator and evaluations API endpoints — closes #17`
