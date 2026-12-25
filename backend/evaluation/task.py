@@ -13,8 +13,18 @@ ABSTENTION_KEYWORDS: tuple[str, ...] = (
 _UNSCORED_RATIONALE = (
     "task_success not scored for ambiguous/conflicting items — use process metrics"
 )
+_APOSTROPHES_RE = re.compile(r"['\u2019]")
+_WHITESPACE_RE = re.compile(r"\s+")
+
+
+def _normalize_for_abstention(text: str) -> str:
+    """Normalize text for abstention checks while preserving punctuation boundaries."""
+    without_apostrophes = _APOSTROPHES_RE.sub("", text.lower())
+    return _WHITESPACE_RE.sub(" ", without_apostrophes).strip()
+
+
 _NORMALIZED_ABSTENTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
-    (keyword, re.compile(rf"\b{re.escape(normalize_text(keyword))}\b"))
+    (keyword, re.compile(rf"\b{re.escape(_normalize_for_abstention(keyword))}\b"))
     for keyword in ABSTENTION_KEYWORDS
 )
 
@@ -56,11 +66,10 @@ class TaskEvaluator(Evaluator):
                 "is_llm_judge": self.is_llm_judge,
             }
 
-        normalized_answer = normalize_text(final_answer)
-
         if item.category == "unanswerable":
+            abstention_text = _normalize_for_abstention(final_answer)
             for keyword, pattern in _NORMALIZED_ABSTENTION_PATTERNS:
-                if pattern.search(normalized_answer):
+                if pattern.search(abstention_text):
                     return {
                         "metric_name": self.metric_name,
                         "score": 1.0,
@@ -73,6 +82,8 @@ class TaskEvaluator(Evaluator):
                 "rationale": "Unanswerable item did not contain an abstention keyword",
                 "is_llm_judge": self.is_llm_judge,
             }
+
+        normalized_answer = normalize_text(final_answer)
 
         if item.expected_answer is None or not item.expected_answer.strip():
             return {

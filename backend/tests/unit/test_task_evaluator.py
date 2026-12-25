@@ -73,6 +73,8 @@ def _make_run(
         ("  Hello, World!  ", "hello world"),
         ("I don't know.", "i dont know"),
         ("I don\u2019t know, \u201creally!\u201d", "i dont know really"),
+        ("May 1, 2026\u2026", "may 1 2026"),
+        ("foo\u2014bar $10+2=12", "foobar 10212"),
         ("Line1\n\t  Line2!!!", "line1 line2"),
         ("   ...  ", ""),
     ],
@@ -92,6 +94,7 @@ def test_task_evaluator_evaluate_is_async() -> None:
         ("$25 late fee.", "$25 late fee."),
         ("  $25 late fee!  ", "25 late fee"),
         ("October 15, 2026", "  october   15 2026. "),
+        ("May 1, 2026", "May 1, 2026\u2026"),
         ("Yes, within 7 days.", "YES within 7 days!"),
     ],
 )
@@ -147,8 +150,12 @@ async def test_answerable_missing_or_empty_expected_answer_scores_zero(
     [
         "Sorry, that policy was not found in the handbook.",
         "NOT FOUND.",
+        "not found/unknown",
+        "unknown/not found",
         "I don't know the exact deadline.",
+        "I don't know/not sure",
         "I don\u2019t know.",
+        "I don\u2019t know/not sure",
         "There is no information available on parking permits.",
     ],
 )
@@ -165,10 +172,20 @@ async def test_unanswerable_with_abstention_keyword_scores_one(actual_answer: st
 
 
 @pytest.mark.asyncio
-async def test_unanswerable_without_abstention_keyword_scores_zero() -> None:
+@pytest.mark.parametrize(
+    "actual_answer",
+    [
+        "The fee is $99 payable by Friday.",
+        "The item was not foundness in the catalog.",
+        "It is cannot found here.",
+    ],
+)
+async def test_unanswerable_without_abstention_keyword_scores_zero(
+    actual_answer: str,
+) -> None:
     evaluator = TaskEvaluator()
     result = await evaluator.evaluate(
-        _make_run(final_answer="The fee is $99 payable by Friday."),
+        _make_run(final_answer=actual_answer),
         _make_item(category="unanswerable", expected_answer=None),
     )
 
