@@ -57,3 +57,11 @@ class RunListResponse(BaseModel):
 
 class RunDetailResponse(RunSummaryResponse):
     spans: list[SpanResponse]
+
+
+class EvaluationResponse(BaseModel):
+    metric_name: str
+    score: float | None
+    is_llm_judge: bool
+    judge_model: str | None = None
+    rationale: str | None = None

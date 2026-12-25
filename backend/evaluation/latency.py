@@ -1,0 +1,45 @@
+import json
+from datetime import datetime
+
+from db.models import BenchmarkItem, Run
+
+from .base import EvaluationResult, Evaluator
+
+_SPAN_PHASE_KEYS = {
+    "llm_call": "llm_ms",
+    "retrieval": "retrieval_ms",
+    "tool_call": "tool_ms",
+}
+
+
+def _duration_ms(started_at: datetime, ended_at: datetime) -> float:
+    return max(0.0, (ended_at - started_at).total_seconds() * 1000.0)
+
+
+class LatencyEvaluator(Evaluator):
+    """Records total run duration and per-phase span durations in milliseconds."""
+
+    metric_name = "latency_ms"
+    is_llm_judge = False
+
+    async def evaluate(self, run: Run, item: BenchmarkItem) -> EvaluationResult:
+        if run.ended_at is None:
+            return {
+                "metric_name": self.metric_name,
+                "score": 0.0,
+                "rationale": "run still in progress",
+                "is_llm_judge": self.is_llm_judge,
+            }
+
+        breakdown = {"llm_ms": 0.0, "retrieval_ms": 0.0, "tool_ms": 0.0}
+        for span in run.spans:
+            key = _SPAN_PHASE_KEYS.get(span.span_type)
+            if key is not None and span.ended_at is not None:
+                breakdown[key] += _duration_ms(span.started_at, span.ended_at)
+
+        return {
+            "metric_name": self.metric_name,
+            "score": _duration_ms(run.started_at, run.ended_at),
+            "rationale": json.dumps(breakdown),
+            "is_llm_judge": self.is_llm_judge,
+        }

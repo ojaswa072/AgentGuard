@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
+from api.routers.evaluations import router as evaluations_router
 from api.routers.runs import reconcile_stale_runs, reset_reconciliation_state
 from api.routers.runs import router as runs_router
 from db.config import get_settings
@@ -66,5 +67,6 @@ def create_app() -> FastAPI:
         )
 
     app.include_router(runs_router, prefix="/runs", tags=["runs"])
+    app.include_router(evaluations_router, prefix="/runs", tags=["evaluations"])
 
     return app
