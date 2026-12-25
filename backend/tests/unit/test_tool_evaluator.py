@@ -107,6 +107,16 @@ async def test_search_via_retrieval_span() -> None:
         name="search",
         attributes={"step": 1, "gen_ai.retrieval.query": "refund policy"},
     )
+    empty_args = _make_span(
+        span_type="retrieval",
+        name="search",
+        attributes={"step": 1, "arguments": {}, "gen_ai.retrieval.query": ""},
+    )
+    empty_query_args = _make_span(
+        span_type="retrieval",
+        name="search",
+        attributes={"step": 1, "arguments": {"query": ""}, "gen_ai.retrieval.query": ""},
+    )
     empty_query = _make_span(
         span_type="retrieval",
         name="search",
@@ -121,7 +131,10 @@ async def test_search_via_retrieval_span() -> None:
     ev = ToolEvaluator()
     item = _make_item(expected_tool="  SEARCH ")
     assert (await ev.evaluate(_make_run([full_query]), item))["score"] == 1.0
-    assert (await ev.evaluate(_make_run([empty_query]), item))["score"] == 0.75
+    assert (await ev.evaluate(_make_run([empty_args]), item))["score"] == 0.75
+    assert (await ev.evaluate(_make_run([empty_query_args]), item))["score"] == 1.0
+    # Legacy retrieval span without "arguments" falls back to gen_ai.retrieval.query.
+    assert (await ev.evaluate(_make_run([empty_query]), item))["score"] == 1.0
     assert (await ev.evaluate(_make_run([missing_query]), item))["score"] == 0.5
 
 
@@ -215,6 +228,37 @@ async def test_wrong_first_tool_and_out_of_order_spans() -> None:
         _make_item(expected_tool="calculator"),
     )
     assert tie_result["score"] == 1.0
+
+
+@pytest.mark.asyncio
+async def test_step_ordering_takes_precedence_over_started_at() -> None:
+    step_1_later_ts = _make_span(
+        span_type="retrieval",
+        name="search",
+        started_at=datetime(2026, 1, 1, 10, 0, 5, tzinfo=UTC),
+        attributes={
+            "step": 1,
+            "arguments": {"query": "late fee"},
+            "gen_ai.retrieval.query": "late fee",
+        },
+    )
+    step_2_earlier_ts = _make_span(
+        span_type="tool_call",
+        name="lookup",
+        started_at=datetime(2026, 1, 1, 10, 0, 3, tzinfo=UTC),
+        attributes={
+            "step": 2,
+            "gen_ai.tool.name": "lookup",
+            "arguments": {"key": "late_fee"},
+        },
+    )
+
+    result = await ToolEvaluator().evaluate(
+        _make_run([step_2_earlier_ts, step_1_later_ts]),
+        _make_item(expected_tool="search"),
+    )
+    assert result["score"] == 1.0
+    assert "actual='search'" in (result["rationale"] or "")
 
 
 @pytest.mark.asyncio
@@ -343,3 +387,7 @@ async def test_runtime_emits_tool_call_and_retrieval_spans_for_evaluators() -> N
 
     assert tool_res["score"] == 1.0
     assert retrieval_res["score"] == 1.0
+
+    retrieval_span = next(s for s in closed_run.spans if s.span_type == "retrieval")
+    assert retrieval_span.attributes["arguments"] == {"query": "math"}
+    assert retrieval_span.attributes["gen_ai.retrieval.query"] == "math"

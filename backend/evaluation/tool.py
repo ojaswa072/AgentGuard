@@ -9,7 +9,7 @@ from .base import EvaluationResult, Evaluator
 _MIN_UTC = datetime.min.replace(tzinfo=UTC)
 
 
-def _span_sort_key(span: Span) -> tuple[int, datetime, int, int, str]:
+def _span_sort_key(span: Span) -> tuple[int, int, int, datetime, str]:
     started_at = getattr(span, "started_at", None)
     if isinstance(started_at, datetime):
         if started_at.tzinfo is not None:
@@ -27,19 +27,20 @@ def _span_sort_key(span: Span) -> tuple[int, datetime, int, int, str]:
         step_key = (1, 0)
 
     span_id = str(getattr(span, "id", "") or "")
-    return (*ts_key, *step_key, span_id)
+    return (*step_key, *ts_key, span_id)
 
 
 def _extract_tool_call(span: Span) -> tuple[str | None, Any]:
     attrs = span.attributes if isinstance(span.attributes, dict) else {}
     if span.span_type == "retrieval":
+        if "arguments" in attrs:
+            return "search", attrs["arguments"]
+        # Fallback for older retrieval spans emitted before "arguments" was recorded.
         if "gen_ai.retrieval.query" not in attrs:
             return "search", None
         query = attrs["gen_ai.retrieval.query"]
         if query is None:
             return "search", None
-        if query == "":
-            return "search", {}
         return "search", {"query": query}
 
     raw_name = attrs.get("gen_ai.tool.name")

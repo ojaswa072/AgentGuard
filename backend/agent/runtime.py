@@ -281,6 +281,7 @@ class AgentRuntime:
                     {
                         "step": step,
                         "gen_ai.tool.name": tool_name,
+                        "arguments": args,
                         "gen_ai.retrieval.query": raw_query if isinstance(raw_query, str) else "",
                         "gen_ai.retrieval.doc_ids": [doc_id for doc_id, _ in refs],
                         "gen_ai.retrieval.scores": [score for _, score in refs],
