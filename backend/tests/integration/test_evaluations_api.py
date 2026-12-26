@@ -44,7 +44,13 @@ async def eval_api_env():
     completed_run_id = uuid.uuid4()
     running_run_id = uuid.uuid4()
     async with test_factory() as session:
-        item = BenchmarkItem(question="2+2?", category="answerable", expected_answer="4")
+        item = BenchmarkItem(
+            question="2+2?",
+            category="answerable",
+            expected_answer="4",
+            expected_tool="search",
+            relevant_doc_ids=[4, 9],
+        )
         session.add(item)
         await session.flush()
         session.add_all(
@@ -99,7 +105,12 @@ async def eval_api_env():
                     name="search",
                     started_at=t0,
                     ended_at=t0 + timedelta(milliseconds=340),
-                    attributes={},
+                    attributes={
+                        "step": 1,
+                        "gen_ai.tool.name": "search",
+                        "arguments": {"query": "2+2"},
+                        "gen_ai.retrieval.doc_ids": [4, 12],
+                    },
                 ),
                 Span(
                     run_id=completed_run_id,
@@ -108,7 +119,11 @@ async def eval_api_env():
                     name="calculator",
                     started_at=t0,
                     ended_at=t0 + timedelta(milliseconds=80),
-                    attributes={},
+                    attributes={
+                        "step": 2,
+                        "gen_ai.tool.name": "calculator",
+                        "arguments": {"expression": "2+2"},
+                    },
                 ),
             ]
         )
@@ -138,9 +153,18 @@ async def test_evaluate_and_get_evaluations_are_idempotent(eval_api_env) -> None
     first = await client.post(f"/runs/{run_id}/evaluate")
     assert first.status_code == 200
     by_metric = {row["metric_name"]: row for row in first.json()}
-    assert set(by_metric) == {"latency_ms", "task_success"}
+    assert set(by_metric) == {
+        "latency_ms",
+        "retrieval_relevance",
+        "task_success",
+        "tool_correctness",
+    }
     assert by_metric["task_success"]["score"] == 1.0
     assert by_metric["task_success"]["is_llm_judge"] is False
+    # relevant={4,9}, retrieved={4,12} -> precision=0.5, recall=0.5 -> 0.5
+    assert by_metric["retrieval_relevance"]["score"] == 0.5
+    # step 1 retrieval ('search') matches expected_tool with non-empty args -> 1.0
+    assert by_metric["tool_correctness"]["score"] == 1.0
     assert by_metric["latency_ms"]["score"] == 1620.0
     assert json.loads(by_metric["latency_ms"]["rationale"]) == {
         "llm_ms": 1200.0,
@@ -152,7 +176,7 @@ async def test_evaluate_and_get_evaluations_are_idempotent(eval_api_env) -> None
     assert second.status_code == 200
     fetched = await client.get(f"/runs/{run_id}/evaluations")
     assert fetched.status_code == 200
-    assert len(fetched.json()) == 2
+    assert len(fetched.json()) == 4
     assert fetched.json() == first.json()
 
 

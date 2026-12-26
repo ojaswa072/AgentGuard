@@ -521,3 +521,23 @@
 - Issue #15 (`RetrievalEvaluator` + `ToolEvaluator`) intentionally omitted (PR still has merge conflicts); add both to `_default_evaluators()` in `backend/api/routers/evaluations.py` once merged.
 
 **Commit:** `9985f3a` — `phase-3: add LatencyEvaluator and evaluations API endpoints — closes #17`
+
+## [2026-12-26 19:10] phase-3: wire RetrievalEvaluator and ToolEvaluator after Issue #15 merge
+
+**What changed:**
+- Merged PR for backlog #15 / GitHub #16 (`8574be3`): async `RetrievalEvaluator`, async `ToolEvaluator`, and `runtime.py` `+1` line adding `"arguments": args` to `retrieval` spans.
+- Rebased `phase-3-latency-and-evaluations-api` onto `origin/main` (`8574be3`), resolving the export merge conflict in `backend/evaluation/__init__.py` to export all 4 evaluators (`LatencyEvaluator`, `RetrievalEvaluator`, `TaskEvaluator`, `ToolEvaluator`).
+- Updated `backend/api/routers/evaluations.py` (`_default_evaluators()`) to wire `[TaskEvaluator(), RetrievalEvaluator(), ToolEvaluator(), LatencyEvaluator()]`.
+- Expanded `backend/tests/integration/test_evaluations_api.py` to populate `expected_tool="search"`, `relevant_doc_ids=[4, 9]`, and span attributes matching `runtime.py`, asserting all 4 metrics (`task_success=1.0`, `retrieval_relevance=0.5`, `tool_correctness=1.0`, `latency_ms=1620.0`) and idempotent 4-row persistence.
+- Updated `ISSUES_BACKLOG.md` (checked off #15 and aligned spec attribute keys with `runtime.py`) and `agentcontext.md` (Gate 3 set to awaiting user manual verification; Phase 3 checkbox left open).
+
+**Why:**
+- Completes the full Phase 3 deterministic evaluation pipeline (all 4 evaluators wired behind `POST /runs/{run_id}/evaluate`) ready for Gate 3 manual verification.
+
+**Tests:**
+- Status: all passing — `pytest -v` (`202 passed in 15.27s`), `ruff check .` (`All checks passed!`), `alembic current` (`0002_evals_unique_run_metric (head)`), `0` leaked rows across all 5 app tables.
+
+**Self-review notes:**
+- Phase 3 and Gate 3 remain open until user runs the 3-fixture Gate 3 manual verification.
+
+**Commit:** `8574be3` (merged Issue #15 / GitHub #16), plus wiring commit on `phase-3-latency-and-evaluations-api`

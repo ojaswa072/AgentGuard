@@ -351,22 +351,22 @@ Task Success checks whether the agent's final answer matches the benchmark item'
 
 **Acceptance Criteria:**
 - `RetrievalEvaluator`:
-  - [ ] Computes `precision = |retrieved ∩ relevant| / |retrieved|`
-  - [ ] Computes `recall = |retrieved ∩ relevant| / |relevant|`
-  - [ ] Returns `(precision + recall) / 2` as the score (0.0–1.0)
-  - [ ] Empty retrieval result when `relevant_doc_ids` is non-empty → `score=0.0`
-  - [ ] Item with `relevant_doc_ids=[]` and empty retrieval → `score=1.0` (no retrieval expected, none done)
-  - [ ] Item with `relevant_doc_ids=[]` and non-empty retrieval → `score=0.0` (unexpected retrieval of irrelevant documents)
+  - [x] Computes `precision = |retrieved ∩ relevant| / |retrieved|`
+  - [x] Computes `recall = |retrieved ∩ relevant| / |relevant|`
+  - [x] Returns `(precision + recall) / 2` as the score (0.0–1.0)
+  - [x] Empty retrieval result when `relevant_doc_ids` is non-empty → `score=0.0`
+  - [x] Item with `relevant_doc_ids=[]` and empty retrieval → `score=1.0` (no retrieval expected, none done)
+  - [x] Item with `relevant_doc_ids=[]` and non-empty retrieval → `score=0.0` (unexpected retrieval of irrelevant documents)
 - `ToolEvaluator`:
-  - [ ] Selection score: `1.0` if first tool called matches `expected_tool`, else `0.0`
-  - [ ] Argument score: `1.0` if args are non-empty and JSON-valid, `0.5` if empty, `0.0` if unparseable
-  - [ ] Overall tool score: `(selection + argument) / 2`
-  - [ ] `pytest backend/tests/unit/test_retrieval_evaluator.py` and `test_tool_evaluator.py` pass
+  - [x] Selection score: `1.0` if first tool called matches `expected_tool`, else `0.0`
+  - [x] Argument score: `1.0` if args are non-empty and JSON-valid, `0.5` if empty, `0.0` if unparseable
+  - [x] Overall tool score: `(selection + argument) / 2`
+  - [x] `pytest backend/tests/unit/test_retrieval_evaluator.py` and `test_tool_evaluator.py` pass
 
 **Technical Specs:**
 - `backend/evaluation/retrieval.py`, `backend/evaluation/tool.py`
-- `RetrievalEvaluator` reads `retrieved_doc_ids` from the `retrieval` span's `attributes` JSONB
-- `ToolEvaluator` reads `tool_name` and `arguments` from the first `tool_call` span's `attributes`
+- `RetrievalEvaluator` reads `gen_ai.retrieval.doc_ids` from `retrieval` spans' `attributes` JSONB (matches `backend/agent/runtime.py`)
+- `ToolEvaluator` reads `gen_ai.tool.name` and `arguments` from the first `retrieval` or `tool_call` span's `attributes` (matches `backend/agent/runtime.py`)
 
 ---
 

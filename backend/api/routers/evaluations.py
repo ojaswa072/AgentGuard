@@ -7,14 +7,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.schemas import EvaluationResponse
 from db.models import Evaluation, Run
 from db.session import get_db
-from evaluation import Evaluator, EvaluatorEngine, LatencyEvaluator, TaskEvaluator
+from evaluation import (
+    Evaluator,
+    EvaluatorEngine,
+    LatencyEvaluator,
+    RetrievalEvaluator,
+    TaskEvaluator,
+    ToolEvaluator,
+)
 
 router = APIRouter()
 
 
 def _default_evaluators() -> list[Evaluator]:
-    # Add RetrievalEvaluator and ToolEvaluator here once Issue #15 merges.
-    return [TaskEvaluator(), LatencyEvaluator()]
+    return [TaskEvaluator(), RetrievalEvaluator(), ToolEvaluator(), LatencyEvaluator()]
 
 
 def _to_response(row: Evaluation) -> EvaluationResponse:

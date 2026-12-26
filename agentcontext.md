@@ -8,8 +8,8 @@
 
 **Version:** 0.1.0 (pre-implementation)
 **Active phase:** Phase 3 — Deterministic Evaluators (Phase 2 complete)
-**Last updated:** 2026-12-25
-**Last updated by:** Phase 3 — Issues #13, #14 merged (`1935dc9`, `67e4f4e`); Issue #16 implemented (`9985f3a`)
+**Last updated:** 2026-12-26
+**Last updated by:** Phase 3 — Issue #15 merged (`8574be3`); Issue #16 rebased & wired all 4 deterministic evaluators
 
 ### Milestone Checklist
 
@@ -30,7 +30,7 @@
 |---|---|---|
 | Gate 1 — Agent runs locally | End of Phase 1 | Passed (2026-12-22) |
 | Gate 2 — Tracing works | End of Phase 2 | Passed (2026-12-22) |
-| Gate 3 — Deterministic evaluation works | End of Phase 3 | Not started |
+| Gate 3 — Deterministic evaluation works | End of Phase 3 | Code complete — awaiting user manual verification |
 | Gate 4 — Groundedness judge works (calibrated) | End of Phase 5 | Not started |
 | Gate 5 — Failure injection works | End of Phase 6 | Not started |
 | Gate 6 — Dashboard works | End of Phase 8 | Not started |
@@ -130,6 +130,6 @@ Pin exact versions here as soon as they're installed in Phase 0 — an agent pic
 
 *(Fill this in at the end of every session so the next session — human or agent — can resume without re-reading the whole history.)*
 
-**Last session ended at:** Phase 3 Issues #13 (`1935dc9`), #14 (`67e4f4e`), and #16 (`9985f3a` on `phase-3-latency-and-evaluations-api`) implemented and verified (`alembic upgrade head` at `0002_evals_unique_run_metric`, `163/163` tests passing, `ruff check .` clean, `0` leaked DB rows).
-**Next task to pick up:** Merge `phase-3-latency-and-evaluations-api` (closes GitHub #17), resolve/merge Issue #15 (`RetrievalEvaluator` + `ToolEvaluator`, GitHub #16), add those 2 evaluators to `_default_evaluators()` in `backend/api/routers/evaluations.py`, then run Gate 3 manual verification (3 fixture traces).
-**Anything mid-flight / uncommitted:** `phase-3-latency-and-evaluations-api` ready to push/PR. Phase 3 & Gate 3 stay open until Issue #15 merges and Gate 3 passes. Alembic head is now `0002_evals_unique_run_metric` (`uq_evaluations_run_metric`, `Run.spans` ordered by `started_at, id`). `Evaluator.evaluate()` is standardized as `async def`. `backend/api/routers/evaluations.py` currently wires `[TaskEvaluator(), LatencyEvaluator()]` only (no stubs). `agentguard_db` is healthy on `5432` after stopping `postgres-db`. Note: `settings.database_url` may be `str | sqlalchemy.engine.URL`. Benchmark domain locked to College Policy Handbook.
+**Last session ended at:** Phase 3 Issues #13–#15 merged (`1935dc9`, `67e4f4e`, `8574be3`); Issue #16 (`phase-3-latency-and-evaluations-api`) rebased onto `8574be3` with all 4 deterministic evaluators wired into `POST /runs/{id}/evaluate` (`202/202` tests passing, `ruff check .` clean, `0` leaked DB rows).
+**Next task to pick up:** Force-push/merge `phase-3-latency-and-evaluations-api` (closes GitHub #17), run Gate 3 manual verification (3 fixture traces: clean pass, tool failure, wrong tool), mark Phase 3 & Gate 3 passed, then start Phase 4 — Benchmark & Real Retrieval (Issues #17–#20).
+**Anything mid-flight / uncommitted:** `phase-3-latency-and-evaluations-api` rebased onto `8574be3` — push with `git push --force-with-lease origin phase-3-latency-and-evaluations-api`. Phase 3 & Gate 3 stay open until user confirms Gate 3. Alembic head is `0002_evals_unique_run_metric` (`uq_evaluations_run_metric`, `Run.spans` ordered by `started_at, id`). `Evaluator.evaluate()` is standardized as `async def`. `backend/api/routers/evaluations.py` wires `[TaskEvaluator(), RetrievalEvaluator(), ToolEvaluator(), LatencyEvaluator()]`. Note: `settings.database_url` may be `str | sqlalchemy.engine.URL`. Benchmark domain locked to College Policy Handbook (reconcile ADR-003 corpus size and `dataset/benchmark/README.md` Section 4.1 pointer before Phase 4).
