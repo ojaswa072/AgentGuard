@@ -93,6 +93,28 @@ async def test_latency_in_progress_run_returns_zero() -> None:
 
 
 @pytest.mark.asyncio
+async def test_latency_reconciled_error_run_without_root_span_returns_none() -> None:
+    t0 = datetime(2026, 12, 25, 12, 0, 0, tzinfo=UTC)
+    run = Run(
+        id=uuid.uuid4(),
+        benchmark_item_id=1,
+        provider="ollama",
+        model_name="phi4-mini",
+        status="error",
+        started_at=t0,
+        ended_at=t0 + timedelta(hours=2),
+        spans=[],
+    )
+
+    result = await LatencyEvaluator().evaluate(run, _item())
+
+    assert result["metric_name"] == "latency_ms"
+    assert result["score"] is None
+    assert "recovery" in (result["rationale"] or "")
+    assert result["is_llm_judge"] is False
+
+
+@pytest.mark.asyncio
 async def test_latency_empty_spans_and_negative_delta_clamped() -> None:
     t0 = datetime(2026, 12, 25, 12, 0, 0, tzinfo=UTC)
     run_id = uuid.uuid4()

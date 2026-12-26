@@ -31,6 +31,24 @@ class LatencyEvaluator(Evaluator):
                 "is_llm_judge": self.is_llm_judge,
             }
 
+        # Startup reconciliation and fallback error updates set ended_at without a root span,
+        # so subtracting started_at would include downtime rather than execution time.
+        has_completed_root = any(
+            span.span_type == "agent_run"
+            and span.parent_span_id is None
+            and span.ended_at is not None
+            for span in run.spans
+        )
+        if run.status == "error" and not has_completed_root:
+            return {
+                "metric_name": self.metric_name,
+                "score": None,
+                "rationale": (
+                    "latency unavailable: run ended via recovery without completed agent_run span"
+                ),
+                "is_llm_judge": self.is_llm_judge,
+            }
+
         breakdown = {"llm_ms": 0.0, "retrieval_ms": 0.0, "tool_ms": 0.0}
         for span in run.spans:
             key = _SPAN_PHASE_KEYS.get(span.span_type)

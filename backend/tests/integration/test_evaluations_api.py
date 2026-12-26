@@ -43,6 +43,7 @@ async def eval_api_env():
     t0 = datetime(2026, 12, 25, 12, 0, 0, tzinfo=UTC)
     completed_run_id = uuid.uuid4()
     running_run_id = uuid.uuid4()
+    recovered_run_id = uuid.uuid4()
     async with test_factory() as session:
         item = BenchmarkItem(
             question="2+2?",
@@ -72,6 +73,15 @@ async def eval_api_env():
                     status="running",
                     started_at=t0,
                     ended_at=None,
+                ),
+                Run(
+                    id=recovered_run_id,
+                    benchmark_item_id=item.id,
+                    provider="ollama",
+                    model_name="phi4-mini",
+                    status="error",
+                    started_at=t0,
+                    ended_at=t0 + timedelta(hours=3),
                 ),
             ]
         )
@@ -132,7 +142,7 @@ async def eval_api_env():
     app = create_app()
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            yield client, completed_run_id, running_run_id
+            yield client, completed_run_id, running_run_id, recovered_run_id
     finally:
         session_module._engine = prev_engine
         session_module._session_factory = prev_factory
@@ -144,7 +154,7 @@ async def eval_api_env():
 
 @pytest.mark.asyncio
 async def test_evaluate_and_get_evaluations_are_idempotent(eval_api_env) -> None:
-    client, run_id, _ = eval_api_env
+    client, run_id, _, _ = eval_api_env
 
     before = await client.get(f"/runs/{run_id}/evaluations")
     assert before.status_code == 200
@@ -181,8 +191,25 @@ async def test_evaluate_and_get_evaluations_are_idempotent(eval_api_env) -> None
 
 
 @pytest.mark.asyncio
+async def test_evaluate_recovered_error_run_marks_latency_unavailable(eval_api_env) -> None:
+    client, _, _, recovered_run_id = eval_api_env
+
+    resp = await client.post(f"/runs/{recovered_run_id}/evaluate")
+    assert resp.status_code == 200
+    by_metric = {row["metric_name"]: row for row in resp.json()}
+    assert by_metric["latency_ms"]["score"] is None
+    assert "recovery" in by_metric["latency_ms"]["rationale"]
+
+    fetched = await client.get(f"/runs/{recovered_run_id}/evaluations")
+    assert fetched.status_code == 200
+    fetched_by_metric = {row["metric_name"]: row for row in fetched.json()}
+    assert fetched_by_metric["latency_ms"]["score"] is None
+    assert "recovery" in fetched_by_metric["latency_ms"]["rationale"]
+
+
+@pytest.mark.asyncio
 async def test_evaluate_running_missing_and_invalid_uuid(eval_api_env) -> None:
-    client, _, running_run_id = eval_api_env
+    client, _, running_run_id, _ = eval_api_env
     missing_id = uuid.uuid4()
 
     conflict = await client.post(f"/runs/{running_run_id}/evaluate")

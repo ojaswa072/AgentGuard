@@ -541,3 +541,22 @@
 - Phase 3 and Gate 3 remain open until user runs the 3-fixture Gate 3 manual verification.
 
 **Commit:** `8574be3` (merged Issue #15 / GitHub #16), plus wiring commit on `phase-3-latency-and-evaluations-api`
+
+## [2026-12-26 21:11] phase-3: return score=None for recovery-derived error latency (CodeRabbit review)
+
+**What changed:**
+- `backend/evaluation/latency.py`: checks whether a completed root `agent_run` span (`parent_span_id is None`, `ended_at is not None`) exists; when `run.status == "error"` and no completed root span survived (startup reconciliation / fallback `UPDATE`), returns `score=None` with rationale `"latency unavailable: run ended via recovery without completed agent_run span"` instead of publishing intervening downtime as measured `latency_ms`.
+- `backend/tests/unit/test_latency_evaluator.py`: added `test_latency_reconciled_error_run_without_root_span_returns_none`.
+- `backend/tests/integration/test_evaluations_api.py`: added `test_evaluate_recovered_error_run_marks_latency_unavailable` verifying both `POST /evaluate` and `GET /evaluations`.
+
+**Why:**
+- Fixes CodeRabbit's minor architecture finding so recovery timestamps never pollute measured run latency metrics (`latency_ms`) — zero schema migration or `runs.py` edits required (leverages ADR-011 nullable `evaluations.score`).
+
+**Tests:**
+- Added: 1 unit test + 1 integration test.
+- Status: all passing — `pytest -v` (`204 passed in 17.37s`), `ruff check .` (`All checks passed!`), `alembic current` (`0002_evals_unique_run_metric (head)`), `0` leaked DB rows.
+
+**Self-review notes:**
+- Preserves synthetic `max_steps_exceeded` zero-span handling and real traced `error` runs (which do have a completed root `agent_run` span).
+
+**Commit:** included in CodeRabbit follow-up commit on `phase-3-latency-and-evaluations-api`
