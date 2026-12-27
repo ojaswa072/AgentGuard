@@ -403,10 +403,10 @@ Task Success checks whether the agent's final answer matches the benchmark item'
 Phase 1 left a stub `SearchTool` returning `[]`. This issue replaces it with a real async pgvector query. The embedding of the query is computed using the same `sentence-transformers` model used at seed time (pinned in `Settings`).
 
 **Acceptance Criteria:**
-- [ ] `SearchTool.run(query: str) -> list[dict]` returns top-k documents with `{"id": int, "title": str, "content": str, "score": float}`
-- [ ] The embedding model is loaded once at process startup (not per-query) — uses `functools.lru_cache` or module-level singleton
-- [ ] `top_k` is configurable from `Settings` (default 3)
-- [ ] `pytest backend/tests/integration/test_search_tool.py` passes against a real seeded test DB
+- [x] `SearchTool.run(query: str) -> list[dict]` returns top-k documents with `{"id": int, "title": str, "content": str, "score": float}`
+- [x] The embedding model is loaded once at process startup (not per-query) — uses `functools.lru_cache` or module-level singleton
+- [x] `top_k` is configurable from `Settings` (default 3)
+- [x] `pytest backend/tests/integration/test_search_tool.py` passes against a real seeded test DB
 
 **Technical Specs:**
 - `backend/agent/tools/search.py` (edit in place — no new file)

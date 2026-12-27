@@ -584,3 +584,26 @@
 - Phase 3 complete. Ready to begin Phase 4 — Benchmark & Real Retrieval.
 
 **Commit:** `951e8b3` (merged PR #17), plus this Gate 3 docs commit on `docs/phase-3-gate-3-passed`
+
+
+## [2026-12-27 22:22] phase-4: replace SearchTool stub with pgvector cosine search (backlog #17 / GitHub #18)
+
+**What changed:**
+- `backend/agent/tools/search.py` (edited in place, +82/-4 lines): replaced stub with real async PostgreSQL + pgvector cosine similarity search (`1.0 - Document.embedding.cosine_distance(query_vec)`, deterministic `ORDER BY distance, Document.id`, `LIMIT top_k`), lazy `@lru_cache(maxsize=2)` `SentenceTransformer` loader, `Settings.embedding_model` / `embedding_dim` / `retrieval_top_k` config, empty/non-string query and `top_k < 1` guards, dimension mismatch check, non-finite score guard (`0.0` for `NaN`/`Inf` such as zero vectors), and disposable `NullPool` engine inside `asyncio.run(...)` so worker-thread sync calls (`ToolExecutor` / `AgentRuntime`) never reuse a cross-loop pool.
+- `backend/tests/integration/test_search_tool.py` (new): schema-isolated Postgres + pgvector integration tests using real `all-MiniLM-L6-v2` embeddings verifying top-k ranking, exact `{"id", "title", "content", "score"}` contract, `top_k` override, `ToolExecutor` integration, `lru_cache` single load (`misses == 1`, `hits >= 2`), empty table, and zero-vector finite score (`0.0`).
+- Updated Phase 1 unit tests that previously depended on the deleted stub behavior: `backend/tests/unit/test_tools.py` (replaced stub test with input-validation, caching, and dim-mismatch unit test), `backend/tests/unit/test_executor.py` (uses `_StubSearchTool`), and `backend/tests/unit/test_runtime.py` (defaults `_make_executor` to `_EmptySearchTool`).
+- Cherry-picked Gate 3 docs commit `3cc5a2c` (`docs/phase-3-gate-3-passed`) as `3b90d8a` onto `phase-4-search-tool` to batch with Issue #17.
+- Updated `ISSUES_BACKLOG.md` (checked off #17) and `agentcontext.md` (Section 1/3/5; Phase 4 remains open).
+
+**Why:**
+- Satisfies backlog Issue #17 (GitHub Issue #18): enables real semantic retrieval over pgvector without changing `Tool`, `ToolExecutor`, `AgentRuntime`, or `runs.py`.
+
+**Tests:**
+- Added: `backend/tests/integration/test_search_tool.py` (2 tests) + updated `test_search_tool_validates_inputs_and_uses_cached_model` in `test_tools.py`.
+- Status: all passing — `HF_HUB_DISABLE_XET=1` cached `sentence-transformers/all-MiniLM-L6-v2` in `agentguard_hf_cache` (`(384,) float32`, `st 3.3.1`, `np 2.4.6`, `tf 4.57.6`, `torch 2.5.1+cpu`), `pytest -v` (`206 passed in 34.20s`), `ruff check .` (`All checks passed!`), `0` leaked rows across all 5 app tables, zero `os.getenv`/`os.environ` matches in `backend/`.
+
+**Self-review notes:**
+- Earlier-phase files touched: `backend/agent/tools/search.py` (explicit Issue #17 target) and Phase 1 unit tests (`test_tools.py`, `test_executor.py`, `test_runtime.py`) that asserted the old stub output `[]`. Zero other earlier-phase production files touched.
+- Pre-existing `pytest_asyncio` warning (`asyncio_default_fixture_loop_scope` unset) left untouched.
+
+**Commit:** `6a61b97` — `phase-4: replace SearchTool stub with pgvector cosine search — closes #18`

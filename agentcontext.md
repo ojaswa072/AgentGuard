@@ -7,9 +7,9 @@
 ## 1. Project Current State
 
 **Version:** 0.1.0 (pre-implementation)
-**Active phase:** Phase 4 — Benchmark & Real Retrieval (Phase 3 complete)
+**Active phase:** Phase 4 — Benchmark & Real Retrieval (Issue #17 complete; Issues #18–#20 remaining)
 **Last updated:** 2026-12-27
-**Last updated by:** Phase 3 complete — Gate 3 manually verified by Ojaswa
+**Last updated by:** Phase 4 Issue #17 (pgvector `SearchTool`) complete
 
 ### Milestone Checklist
 
@@ -80,8 +80,8 @@ Running log. Add an entry the moment something is discovered — don't wait unti
 
 ### [OPEN] Build-time embedding pre-download deferred in backend/Dockerfile
 - Discovered: 2026-12-21, during Phase 0
-- Impact: `all-MiniLM-L6-v2` is not baked into the image yet; Phase 4 will download it once into the persistent `agentguard_hf_cache` volume.
-- Notes: Initial build hit a `ReadTimeoutError` from `files.pythonhosted.org` (fixed with BuildKit cache mount + `--default-timeout=300 --retries 10`). Step 7 then stalled past 15 minutes (likely `hf-xet-1.8.2`). HF HTTP probe returned 200; test `HF_HUB_DISABLE_XET=1` when downloading in Phase 4.
+- Impact: `all-MiniLM-L6-v2` is not baked into the image yet, though it is now downloaded and cached in the persistent `agentguard_hf_cache` volume (verified 2026-12-27 during Phase 4 Issue #17).
+- Notes: Initial build hit a `ReadTimeoutError` from `files.pythonhosted.org` (fixed with BuildKit cache mount + `--default-timeout=300 --retries 10`). Step 7 then stalled past 15 minutes (likely `hf-xet-1.8.2`). Running with `HF_HUB_DISABLE_XET=1` downloaded `sentence-transformers/all-MiniLM-L6-v2` cleanly in 1m23s (`(384,) float32`). Keep `HF_HUB_DISABLE_XET=1` in mind if rebuilding the volume fresh.
 
 ### [OPEN] Local host port conflict with another Docker stack
 - Discovered: 2026-12-21, during Phase 0
@@ -91,7 +91,7 @@ Running log. Add an entry the moment something is discovered — don't wait unti
 ### [OPEN] Unpinned transitive Python dependencies in backend/requirements.txt
 - Discovered: 2026-12-21, during Phase 0
 - Impact: Unbounded transitive installs pulled newer releases (e.g., `numpy-2.4.6`, `transformers-4.57.6`, `hf-xet-1.8.2`) alongside `sentence-transformers==3.3.1`.
-- Notes: Confirm compatibility during Phase 4 embedding setup; also clean up duplicate `httpx==0.28.1` line if tidying requirements later.
+- Notes: Compatibility verified 2026-12-27 in Phase 4 Issue #17 (`st 3.3.1`, `np 2.4.6`, `tf 4.57.6`, `torch 2.5.1+cpu` encode `(384,) float32` cleanly); still unpinned in `requirements.txt` and `httpx==0.28.1` appears twice.
 
 ---
 
@@ -130,6 +130,6 @@ Pin exact versions here as soon as they're installed in Phase 0 — an agent pic
 
 *(Fill this in at the end of every session so the next session — human or agent — can resume without re-reading the whole history.)*
 
-**Last session ended at:** Phase 3 complete and Gate 3 passed (`951e8b3` merged on `main`) — all 3 fixture traces (clean pass, tool failure, wrong tool) + bonus recovered-error run matched hand-calculated scores (`204/204` tests passing, `ruff check .` clean, idempotent 4 rows/run verified, fixture rows cleaned up).
-**Next task to pick up:** Push/batch `docs/phase-3-gate-3-passed`, then start Phase 4 — Benchmark & Real Retrieval (Issues #17–#20: pgvector `SearchTool`, 80–150 doc College Policy Handbook corpus + `seed_db.py`, 40–50 labeled benchmark items with Q001–Q015 two-annotator calibration, Benchmark API).
-**Anything mid-flight / uncommitted:** `docs/phase-3-gate-3-passed` holds Gate 3 closure doc updates (can PR solo or batch into Phase 4's first PR to save CodeRabbit quota). Alembic head is `0002_evals_unique_run_metric` (`uq_evaluations_run_metric`, `Run.spans` ordered by `started_at, id`). Before authoring Phase 4 docs: reconcile ADR-003 corpus size (`80–150 docs`), fix `dataset/benchmark/README.md` Section 4.1 pointer, and test `HF_HUB_DISABLE_XET=1` for `all-MiniLM-L6-v2` download into `agentguard_hf_cache`. Note: `settings.database_url` may be `str | sqlalchemy.engine.URL`. Benchmark domain locked to College Policy Handbook (solo build; friend assisting on Q001–Q015 calibration and Q016–Q050 labeling).
+**Last session ended at:** Phase 4 Issue #17 (GitHub #18, pgvector `SearchTool`) complete on branch `phase-4-search-tool` (`6a61b97`, with cherry-picked Gate 3 closure commit `3b90d8a`). `206 passed in 34.20s`, `ruff check .` clean, `all-MiniLM-L6-v2` cached in `agentguard_hf_cache` via `HF_HUB_DISABLE_XET=1`.
+**Next task to pick up:** Open/push PR for `phase-4-search-tool` (batched with Gate 3 closure), then tackle Phase 4 Issue #20 (Benchmark API — can start with synthetic DB rows) and Issues #18–#19 once the College Policy Handbook corpus (80–150 docs) and reworked/calibrated benchmark (`Q001–Q015` two-annotator calibration) are ready.
+**Anything mid-flight / uncommitted:** `phase-4-search-tool` contains cherry-picked Gate 3 docs (`3b90d8a`), Issue #17 (`6a61b97`), and this docs update (not pushed yet). Alembic head is `0002_evals_unique_run_metric`. Before authoring Phase 4 corpus/benchmark docs: reconcile ADR-003 corpus size (`80–150 docs`), fix `dataset/benchmark/README.md` Section 4.1 pointer, and remember to run `ANALYZE documents;` after seeding in `seed_db.py`. Note: `settings.database_url` may be `str | sqlalchemy.engine.URL`.
