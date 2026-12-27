@@ -6,7 +6,7 @@ import pytest
 from agent.context import AgentContext
 from agent.executor import ToolExecutor
 from agent.runtime import AgentRuntime, _MAX_PROMPT_TOKENS, _message_tokens
-from agent.tools import CalculatorTool, LookupTool, SearchTool
+from agent.tools import CalculatorTool, LookupTool
 from providers.base import LLMProvider, ProviderError
 
 
@@ -45,12 +45,20 @@ def _make_context() -> AgentContext:
     )
 
 
+class _EmptySearchTool:
+    name = "search"
+    description = "Returns empty list for unit tests without Postgres."
+
+    def run(self, query: str) -> list[dict[str, Any]]:
+        return []
+
+
 def _make_executor(search_tool: Any = None) -> ToolExecutor:
     return ToolExecutor(
         {
             "calculator": CalculatorTool(),
             "lookup": LookupTool({"refund_deadline": "30 September"}),
-            "search": search_tool or SearchTool(),
+            "search": search_tool or _EmptySearchTool(),
         }
     )
 

@@ -1,7 +1,7 @@
 from typing import Any
 
 from agent.executor import ToolExecutor
-from agent.tools import CalculatorTool, LookupTool, SearchTool, ToolError
+from agent.tools import CalculatorTool, LookupTool, ToolError
 
 
 class _FailingTool:
@@ -12,12 +12,20 @@ class _FailingTool:
         raise ToolError("tool_exploded")
 
 
+class _StubSearchTool:
+    name = "search"
+    description = "Returns empty list for unit tests without Postgres."
+
+    def run(self, query: str) -> list[dict[str, Any]]:
+        return []
+
+
 def test_executor_returns_success_result_for_valid_tool_call() -> None:
     executor = ToolExecutor(
         {
             "calculator": CalculatorTool(),
             "lookup": LookupTool({"deadline": "30 September"}),
-            "search": SearchTool(),
+            "search": _StubSearchTool(),
         }
     )
 
@@ -55,7 +63,7 @@ def test_executor_wraps_tool_and_argument_errors() -> None:
 
 
 def test_executor_copies_tool_registry_at_construction() -> None:
-    registry = {"search": SearchTool()}
+    registry = {"search": _StubSearchTool()}
     executor = ToolExecutor(registry)
     registry.clear()
 
