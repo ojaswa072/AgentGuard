@@ -560,3 +560,27 @@
 - Preserves synthetic `max_steps_exceeded` zero-span handling and real traced `error` runs (which do have a completed root `agent_run` span).
 
 **Commit:** included in CodeRabbit follow-up commit on `phase-3-latency-and-evaluations-api`
+
+## [2026-12-27 14:23] phase-3: Gate 3 manual verification passed
+
+**What changed:**
+- Updated `agentcontext.md`: checked off Phase 3, marked Gate 3 `Passed (2026-12-27)`, advanced Active Phase to Phase 4 — Benchmark & Real Retrieval, and updated Section 5 Session Handoff Note.
+- Records squash-merge commit `951e8b3` on `main` (includes recovery-latency fix `331cf8a`).
+
+**Why:**
+- User executed all 3 Gate 3 fixture traces (+ bonus recovered-error run) against live `POST /runs/{id}/evaluate` and confirmed every score matched hand calculation:
+  - Fixture 1 (Clean pass): `task_success=1.0`, `retrieval_relevance=1.0`, `tool_correctness=1.0`, `latency_ms=1620.0` (`{"llm_ms": 1200.0, "retrieval_ms": 340.0, "tool_ms": 80.0}`)
+  - Fixture 2 (Tool failure): `task_success=0.0`, `retrieval_relevance=0.0`, `tool_correctness=1.0`, `latency_ms=1000.0` (`{"llm_ms": 900.0, "retrieval_ms": 0.0, "tool_ms": 100.0}`)
+  - Fixture 3 (Wrong tool): `task_success=1.0`, `retrieval_relevance=0.5`, `tool_correctness=0.5`, `latency_ms=1200.0` (`{"llm_ms": 800.0, "retrieval_ms": 400.0, "tool_ms": 0.0}`)
+  - Bonus 4 (Recovered error): `task_success=0.0`, `retrieval_relevance=0.0`, `tool_correctness=0.0`, `latency_ms=null` (`"latency unavailable: run ended via recovery without completed agent_run span"`)
+  - Idempotency: repeat `POST /evaluate` on Fixture 1 kept exactly `4` rows per `run_id` (`16` total).
+- Fixture rows (`benchmark_item=9001`, 4 runs, spans, evaluations) cleaned up to `0`.
+
+**Tests:**
+- Added: none (documentation closure only).
+- Status: Gate 3 manual verification passed; suite remains `204 passed in 17.37s`, `ruff check .` clean, `alembic current = 0002_evals_unique_run_metric (head)`.
+
+**Self-review notes:**
+- Phase 3 complete. Ready to begin Phase 4 — Benchmark & Real Retrieval.
+
+**Commit:** `951e8b3` (merged PR #17), plus this Gate 3 docs commit on `docs/phase-3-gate-3-passed`

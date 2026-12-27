@@ -7,16 +7,16 @@
 ## 1. Project Current State
 
 **Version:** 0.1.0 (pre-implementation)
-**Active phase:** Phase 3 — Deterministic Evaluators (Phase 2 complete)
-**Last updated:** 2026-12-26
-**Last updated by:** Phase 3 — Issue #15 merged (`8574be3`); Issue #16 rebased & wired all 4 deterministic evaluators
+**Active phase:** Phase 4 — Benchmark & Real Retrieval (Phase 3 complete)
+**Last updated:** 2026-12-27
+**Last updated by:** Phase 3 complete — Gate 3 manually verified by Ojaswa
 
 ### Milestone Checklist
 
 - [x] Phase 0 — Project setup (repo scaffold, Docker Compose, FastAPI skeleton, Ollama smoke test)
 - [x] Phase 1 — Reference agent (ReAct loop, 3 tools, provider interface)
 - [x] Phase 2 — Tracing infrastructure (runs/spans persisted, `GET /runs/{id}`)
-- [ ] Phase 3 — Deterministic evaluators (Task Success, Retrieval Relevance, Tool Correctness)
+- [x] Phase 3 — Deterministic evaluators (Task Success, Retrieval Relevance, Tool Correctness)
 - [ ] Phase 4 — Benchmark + real retrieval (corpus seeded, 40–50 items labeled, pgvector search live)
 - [ ] Phase 5 — Groundedness judge + human calibration (agreement rate computed and recorded)
 - [ ] Phase 6 — Failure injection (tool failure, retrieval failure, baseline-vs-failure comparison)
@@ -30,7 +30,7 @@
 |---|---|---|
 | Gate 1 — Agent runs locally | End of Phase 1 | Passed (2026-12-22) |
 | Gate 2 — Tracing works | End of Phase 2 | Passed (2026-12-22) |
-| Gate 3 — Deterministic evaluation works | End of Phase 3 | Code complete — awaiting user manual verification |
+| Gate 3 — Deterministic evaluation works | End of Phase 3 | Passed (2026-12-27) |
 | Gate 4 — Groundedness judge works (calibrated) | End of Phase 5 | Not started |
 | Gate 5 — Failure injection works | End of Phase 6 | Not started |
 | Gate 6 — Dashboard works | End of Phase 8 | Not started |
@@ -130,6 +130,6 @@ Pin exact versions here as soon as they're installed in Phase 0 — an agent pic
 
 *(Fill this in at the end of every session so the next session — human or agent — can resume without re-reading the whole history.)*
 
-**Last session ended at:** Phase 3 Issues #13–#15 merged (`1935dc9`, `67e4f4e`, `8574be3`); Issue #16 (`phase-3-latency-and-evaluations-api`) rebased onto `8574be3` with all 4 deterministic evaluators wired into `POST /runs/{id}/evaluate` (`202/202` tests passing, `ruff check .` clean, `0` leaked DB rows).
-**Next task to pick up:** Force-push/merge `phase-3-latency-and-evaluations-api` (closes GitHub #17), run Gate 3 manual verification (3 fixture traces: clean pass, tool failure, wrong tool), mark Phase 3 & Gate 3 passed, then start Phase 4 — Benchmark & Real Retrieval (Issues #17–#20).
-**Anything mid-flight / uncommitted:** `phase-3-latency-and-evaluations-api` rebased onto `8574be3` — push with `git push --force-with-lease origin phase-3-latency-and-evaluations-api`. Phase 3 & Gate 3 stay open until user confirms Gate 3. Alembic head is `0002_evals_unique_run_metric` (`uq_evaluations_run_metric`, `Run.spans` ordered by `started_at, id`). `Evaluator.evaluate()` is standardized as `async def`. `backend/api/routers/evaluations.py` wires `[TaskEvaluator(), RetrievalEvaluator(), ToolEvaluator(), LatencyEvaluator()]`. Note: `settings.database_url` may be `str | sqlalchemy.engine.URL`. Benchmark domain locked to College Policy Handbook (reconcile ADR-003 corpus size and `dataset/benchmark/README.md` Section 4.1 pointer before Phase 4).
+**Last session ended at:** Phase 3 complete and Gate 3 passed (`951e8b3` merged on `main`) — all 3 fixture traces (clean pass, tool failure, wrong tool) + bonus recovered-error run matched hand-calculated scores (`204/204` tests passing, `ruff check .` clean, idempotent 4 rows/run verified, fixture rows cleaned up).
+**Next task to pick up:** Push/batch `docs/phase-3-gate-3-passed`, then start Phase 4 — Benchmark & Real Retrieval (Issues #17–#20: pgvector `SearchTool`, 80–150 doc College Policy Handbook corpus + `seed_db.py`, 40–50 labeled benchmark items with Q001–Q015 two-annotator calibration, Benchmark API).
+**Anything mid-flight / uncommitted:** `docs/phase-3-gate-3-passed` holds Gate 3 closure doc updates (can PR solo or batch into Phase 4's first PR to save CodeRabbit quota). Alembic head is `0002_evals_unique_run_metric` (`uq_evaluations_run_metric`, `Run.spans` ordered by `started_at, id`). Before authoring Phase 4 docs: reconcile ADR-003 corpus size (`80–150 docs`), fix `dataset/benchmark/README.md` Section 4.1 pointer, and test `HF_HUB_DISABLE_XET=1` for `all-MiniLM-L6-v2` download into `agentguard_hf_cache`. Note: `settings.database_url` may be `str | sqlalchemy.engine.URL`. Benchmark domain locked to College Policy Handbook (solo build; friend assisting on Q001–Q015 calibration and Q016–Q050 labeling).
